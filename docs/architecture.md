@@ -105,7 +105,7 @@ SDK依存: ヘッダはどれもSDKの型を使わない（`uint`などを出さ
 | --- | --- | --- |
 | 0 | `imu_on_int1_edge()` **[ISR]** | 時刻と回数を記録するだけ。SPIはしない |
 | 1 | `imu_wait_int1(5000µs)` → `cycle_timing_begin()` | 返らなければタイムアウト処理(飛行中なら`motor_pwm_stop`→非常停止) |
-| 2 | `ipc_cmd_pop()`×最大4 → `params_set_by_id` / `policy_stage_chunk` 等 → `ipc_reply_push()` | メモ4章「ループの最初」。待機中のみ受付 |
+| 2 | `ipc_cmd_pop()`×最大4 → `params_set_by_id` / `policy_stage_chunk` 等 → `ipc_reply_push()` | メモ4章「ループの最初」。待機中のみ受付。**実装では #4（IMU読み出し・姿勢更新）の直後に置いた**（IMUを INT1 から最短で読むため。変更は状態遷移の前に済む）。方策の断片・確定は未実装のため今は REJECTED_INVALID |
 | 3 | `ipc_flags_estop_requested()` `ipc_flags_disarm_pending()` `mailbox_seq()` `mailbox_read()` | 新しいseqなら`last_new_packet_us`更新。通信途絶はここで判定 |
 | 4 | `imu_read_fifo()` | 約160µs（再見積もり）。失敗が続けばIMU途絶 |
 | 5 | `attitude_update_batch()` | バッチ内の全サンプルで更新 |
@@ -128,7 +128,7 @@ SDK依存: ヘッダはどれもSDKの型を使わない（`uint`などを出さ
 | ② IMUのFIFO読み出し | WHO_AM_I→FIFO設定→INT1→全読み | `board_pins.h` `fc_types.h` `imu_lsm6dsv16x.h` `cycle_timer.h`(時計のみ) |
 | ③a 制御の信号の流れ（実装済み） | 姿勢推定→2段PID→ミキサー→推力換算→PWM、電池ADC、ホストPC単体試験、`control_bench` | `attitude` `controller` `controller_pid` `mixer` `thrust_model` `motor_pwm` `battery` `params`（詳細: [step3a_control_chain.md](step3a_control_chain.md)） |
 | ③b 状態遷移・安全（実装済み） | `flight_state`、`guard`（見張り役）、`emergency_descent`、WDT本実装、タイミングログ（`cycle_timing_*`）、`control_loop`（目標はパケットのスロットル等）、ホスト試験（IMU・PWM・時計・WDT・ADC・mailbox・ipc_flags の偽物）、`loop_bench`（詳細: [step3b_state_safety.md](step3b_state_safety.md)） | `flight_state` `guard` `emergency_descent` `control_loop` `cycle_timer` |
-| ④ コア間リングバッファ | リング、ログ、コマンド、コア1 | `spsc_ring` `log_record` `cmd_msg` `ipc` `ipc_flags` `mailbox` `control_packet` `comm_core1` |
+| ④ コア間リングバッファ（一部実装: リング・ログ・コマンド処理。コア1の通信 `comm_core1` はまだ） | リング、ログ、コマンド、コア1 | `spsc_ring` `log_record` `cmd_msg` `ipc` `ipc_flags` `mailbox` `control_packet` `comm_core1` |
 
 ## 5. 矛盾しそうな点・決まっていない点
 
@@ -194,7 +194,7 @@ drone_1st/
     src/              ← 純粋C11（SDKなし）。attitude, controller*, mixer, thrust_model, params, battery, cycle_timer, flight_state, guard, emergency_descent, control_loop
       port_pico/      ← Pico SDK に触る唯一の場所: imu_lsm6dsv16x, motor_pwm, batt_adc_pico, clock_wdt_pico
     cmake/fc_sources.cmake ← ソース一覧（SDKなし。ホストのCMakeからも include できる）
-    test/             ← PCで試す純粋モジュール（③a: attitude, controller_pid, mixer, thrust_model。③b: flight_state, guard, emergency_descent, control_loop と、ポート・mailbox・ipc_flags の偽物）。④以降で spsc_ring, comm_* を足す
+    test/             ← PCで試す純粋モジュール（③a: attitude, controller_pid, mixer, thrust_model。③b: flight_state, guard, emergency_descent, control_loop と、ポート・mailbox・ipc_flags の偽物）、spsc_ring・ipc（④の一部）。comm_* は④の残りで足す
     apps/             ← ブレッドボード試験アプリ（imu_fifo_test, control_bench, loop_bench）
     CMakeLists.txt    ← ステップ②で作成（PICO_BOARD=pico2_w、ライブラリ fc_core + fc_port_pico + 試験アプリ）
 ```

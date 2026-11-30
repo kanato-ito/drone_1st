@@ -68,10 +68,10 @@
 
 ## 3. 1周期の流れ（実装）
 
-architecture.md 3章の順序のうち、**IMU読み出しを最初にした**（時刻が大事なため。メモの「ループの最初」のコマンド処理は④で入るので、IMUの前に置くかは④で決める）。
+architecture.md 3章の順序のうち、**IMU読み出しを最初にした**（時刻が大事なため。メモの「ループの最初」のコマンド処理は、④の実装で IMU読み出し・姿勢更新の直後に置いた）。
 
 1. `cycle_timing_begin`
-2. （TODO(④) `ipc_cmd_pop` → パラメータ・制御器の選択。受付は `control_loop_params_change_allowed()` が true のときだけ）
+2. （コマンド処理は手順3の直後に移した。`ipc_cmd_pop` → パラメータ・制御器の選択。受付は `control_loop_params_change_allowed()` が true のときだけ）
 3. `imu_read_fifo` → `imu_mount_apply` → `attitude_update_batch`（バッチ全サンプル）
 4. `battery_update`（8周期に1回）
 5. `mailbox_seq` / `mailbox_read`（新しい seq なら目標と `last_new_packet_us` を更新）、`ipc_flags_*`
@@ -79,7 +79,7 @@ architecture.md 3章の順序のうち、**IMU読み出しを最初にした**�
 7. `flight_fsm_step`。遷移した周期の後始末（アーム: バイアス固定・積分0・guard解除・制御器の確定、降下開始: `descent_begin`）
 8. FLIGHT/DESCENT のとき: 目標を作る → PIDを常に1回回す（降下では本番、方策使用中は影）→ 方策使用中なら `guard_check_pre` → 方策 → `guard_check_post` → 取り上げなら影PIDの出力
 9. `thrust_model_max_g` → `mixer_mix` → `thrust_model_to_duty` ×4 → `motor_pwm_set`。停止状態は毎周期 `motor_pwm_stop`
-10. `cycle_timing_end`（ここまでが `proc_us`）→ ログ（`log_record_t`）を組み立て → （TODO(④) `ipc_log_push`）→ `fc_wdt_feed`
+10. `cycle_timing_end`（ここまでが `proc_us`）→ ログ（`log_record_t`）を組み立て → `ipc_log_push`（待たない）→ `fc_wdt_feed`
 11. `imu_int1_pin_is_high()` を確認し、戻り値と `int1_pending` に入れる
 
 `control_loop_step`（実機）: 取りこぼしが残っていれば待たずに読む。無ければ `imu_wait_int1(5ms)`。タイムアウトでもピンがHighなら読んで救出（RESC）。
@@ -223,8 +223,8 @@ loop_bench だけが、`printf` が詰まってもリセットしないよう、
 
 - （mailbox / ipc_flags の本物は③bで前倒しして実装済み。残るのはキュー側: `spsc_ring` `ipc.c`）
 - 書く側の割り込み禁止: `src/` はSDKに触れないので、実機でコア1の割り込みの中から `mailbox_write` するなら呼ぶ側が止める（`mailbox.h` に注記）。
-- `ipc_log_push(&c->log)`（`control_loop.c` の `build_log` の直後）。ログの `seq` / `dropped_total` は push 側が付ける。
-- ループの最初の `ipc_cmd_pop` とコマンド処理（変更系は `control_loop_params_change_allowed()` が true のときだけ）。制御器の選択は `control_loop_select_controller`。
+- ~~`ipc_log_push(&c->log)`~~ → 実装済み（`build_log` の直後。`seq` / `dropped_total` は push 側が付ける）。
+- ~~`ipc_cmd_pop` とコマンド処理~~ → 実装済み（`process_commands`。IMUの直後。方策の断片・確定は方策の実装が入るまで REJECTED_INVALID）。
 - 非常停止中の「PCへの報告」（ログ送信）。
 - 方策の実装（`controller_policy.c`）。入れたら `control_loop_init` で `policy_init` し、`control_loop_set_policy(c, policy_handle(&c->policy))` する。
 - `main.c`（`ipc_init` → コア1起動 → `control_loop_init` → `control_loop_run`）。

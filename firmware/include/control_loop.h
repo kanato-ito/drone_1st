@@ -71,7 +71,7 @@ typedef struct {
 
 /** コア0の全状態。静的に1つだけ確保する（mallocなし）。 */
 typedef struct {
-    const params_t *params;
+    params_t *params;                    /**< 読むのは随時、書くのは待機中のコマンド処理（SET_PARAM）だけ */
     cycle_timing_t timing;
     imu_int1_event_t last_int1;
     imu_batch_t batch;
@@ -119,7 +119,7 @@ typedef struct {
     bool    policy_used;                 /**< 今周期は方策の出力を使った */
     uint16_t policy_us;                  /**< 今周期の方策の計算時間 */
     float   batt_v_used;                 /**< 換算に使った電池電圧 [V] */
-    log_record_t log;                    /**< 今周期のログ（ステップ④でキューへ積む） */
+    log_record_t log;                    /**< 今周期のログ（周期末に ipc_log_push でキューへ積む） */
     control_loop_stats_t stats;
 
     /* ---- 試験用の安全スイッチ（実機の本番は触らない。既定のまま） ---- */
@@ -133,9 +133,10 @@ typedef struct {
  * 呼ぶコア: コア0。頻度: 起動時に1回。ipc_init() の後。IMU失敗や
  * WDT再起動なら状態を非常停止にして戻る（ループは動かし続ける）。
  * 最初に motor_pwm_init → motor_pwm_stop を行い、最後にWDTを開始する。
+ * params は書き換え可能な実体を渡す（待機中の SET_PARAM がここを書き換える）。
  * 試験用スイッチ(motor_output_enabled など)は既定値で返る。変えるなら init の後、ループの前に。
  */
-void control_loop_init(control_loop_t *c, const params_t *params);
+void control_loop_init(control_loop_t *c, params_t *params);
 
 /**
  * 1周期ぶんの処理を行う。ここでは待たない。
@@ -171,7 +172,7 @@ void control_loop_run(control_loop_t *c);
 /**
  * 飛行指示待機で使う制御器を選ぶ（guard も解除）。待機(STANDBY)以外では false で何もしない。
  * 方策が使えない（ハンドル未設定）ときもアーム時にPIDへ落ちるだけで、ここは受け付ける。
- * 呼ぶコア: コア0。ステップ④のコマンド処理（CMD_SELECT_CONTROLLER）から。
+ * 呼ぶコア: コア0。コマンド処理（CMD_SELECT_CONTROLLER）から。
  */
 bool control_loop_select_controller(control_loop_t *c, controller_id_t id);
 
@@ -180,8 +181,8 @@ void control_loop_set_policy(control_loop_t *c, controller_t handle);
 
 /**
  * パラメータや重みの変更を受け付けてよいか（飛行指示待機のときだけ true）。
- * TODO(④): ループの最初で ipc_cmd_pop し、変更系コマンドの前にこれを見て、
- *          false なら CMD_RESULT_REJECTED_STATE を返信する。
+ * ループ内のコマンド処理（process_commands）が、変更系コマンドの前にこれを見て、
+ * false なら CMD_RESULT_REJECTED_STATE を返信する。
  */
 bool control_loop_params_change_allowed(const control_loop_t *c);
 

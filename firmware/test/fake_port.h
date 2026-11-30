@@ -8,6 +8,7 @@
 #include "imu_lsm6dsv16x.h"
 
 extern uint16_t fake_batt_raw;        /**< batt_adc_read_raw が返す12bitカウント */
+extern uint32_t fake_clock_tick_us;   /**< fc_clock_now_us64 を呼ぶたびに進める量 [µs]（既定0。待ちループの試験用） */
 extern uint32_t fake_now_us;          /**< fc_clock_now_us32/64 が返す時刻 [µs] */
 extern int      fake_batt_init_calls; /**< batt_adc_init が呼ばれた回数 */
 

@@ -5,6 +5,7 @@
 # ③b: flight_state, guard, emergency_descent, control_loop, mailbox, ipc_flags（ポート imu / motor_pwm / 時計 / WDT / batt_adc は
 #   fake_port.c の偽物。mailbox / ipc_flags は本物をそのままリンクし、試験が「PC」と「コア1」の役を演じる）
 # 先に purity で src/*.c を全部ホストgccでコンパイルし、SDKのincludeが混ざったら失敗させる（docs/hw_boundary.md）。
+# ④（一部）: spsc_ring, ipc（キュー3本）。test_ring.c は pthread の2スレッド試験を含むので -pthread を付けている。
 #
 # C++版への切り替え（src_cpp/README.md）:
 #   make -C firmware/test CPP_MODULES="thrust_model mixer"
@@ -19,7 +20,7 @@ CPP_DIR ?= ../src_cpp
 CPP_MODULES ?=
 CPP_ALLOWED := thrust_model mixer controller_pid attitude
 INC_DIR := ../include
-CFLAGS  := -std=c11 -O1 -g -Wall -Wextra -Wdouble-promotion -Wfloat-conversion -Werror -I$(INC_DIR)
+CFLAGS  := -std=c11 -O1 -g -Wall -Wextra -Wdouble-promotion -Wfloat-conversion -Werror -pthread -I$(INC_DIR)
 CXXFLAGS := -std=c++17 -O1 -g -Wall -Wextra -Wdouble-promotion -Wfloat-conversion -Werror -fno-exceptions -fno-rtti -I$(INC_DIR)
 # <stdatomic.h> を使うC専用ヘッダ（ipc.h / control_loop.h は ipc_flags.h・spsc_ring.h 経由でC専用）
 CXX_SKIP_HDRS := ipc_flags.h spsc_ring.h ipc.h control_loop.h
@@ -27,7 +28,8 @@ SRCS    := test_main.c $(SRC_DIR)/attitude.c $(SRC_DIR)/controller.c $(SRC_DIR)/
            $(SRC_DIR)/mixer.c $(SRC_DIR)/imu_mount.c $(SRC_DIR)/thrust_model.c $(SRC_DIR)/params.c \
            $(SRC_DIR)/battery.c $(SRC_DIR)/cycle_timer.c $(SRC_DIR)/gyro_filter.c \
            $(SRC_DIR)/flight_state.c $(SRC_DIR)/guard.c $(SRC_DIR)/emergency_descent.c $(SRC_DIR)/control_loop.c $(SRC_DIR)/mailbox.c $(SRC_DIR)/ipc_flags.c \
-           test_fsm.c test_guard_descent.c test_ipc.c test_loop.c test_gyro_filter.c fake_port.c
+           $(SRC_DIR)/spsc_ring.c $(SRC_DIR)/ipc.c \
+           test_fsm.c test_guard_descent.c test_ipc.c test_ring.c test_loop.c test_gyro_filter.c fake_port.c
 PURE_SRCS := $(wildcard $(SRC_DIR)/*.c)
 HDRS    := $(wildcard $(INC_DIR)/*.h)
 
@@ -69,7 +71,7 @@ else
 	@mkdir -p $(OBJ_DIR)
 	@for f in $(C_SRCS); do $(CC) $(CFLAGS) -c $$f -o $(OBJ_DIR)/c_$$(basename $$f .c).o || exit 1; done
 	@for f in $(CPP_SRCS); do $(CXX) $(CXXFLAGS) -c $$f -o $(OBJ_DIR)/cpp_$$(basename $$f .cpp).o || exit 1; done
-	$(CXX) $(C_OBJS) $(CPP_OBJS) -o $@ -lm
+	$(CXX) $(C_OBJS) $(CPP_OBJS) -o $@ -lm -pthread
 endif
 
 run: test_main

@@ -30,6 +30,8 @@ set(FC_CORE_SOURCES
     ${_FC_ROOT}/src/control_loop.c
     ${_FC_ROOT}/src/mailbox.c
     ${_FC_ROOT}/src/ipc_flags.c
+    ${_FC_ROOT}/src/spsc_ring.c
+    ${_FC_ROOT}/src/ipc.c
 )
 
 # ---- C++版への切り替え（提案: kanato が1つずつ書き換えるので、モジュールごとに独立して切り替える）----

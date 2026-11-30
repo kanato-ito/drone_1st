@@ -29,12 +29,13 @@
 ## 4. ポートではないもの
 
 `mailbox`、`ipc_flags` は、`<stdatomic.h>` を使う純粋C11で `src/`（`mailbox.c`、`ipc_flags.c`）に**実装済み**（ステップ③bで前倒し）。
-`spsc_ring` と `ipc.c` のキュー側はステップ④。
+`spsc_ring` と `ipc.c` のキュー側（ログ・コマンド・返信）も、同じく純粋C11で `src/`（`spsc_ring.c`、`ipc.c`）に**実装済み**（ステップ④の一部）。
+`ipc_cmd_push_wait` の時間切れ判定だけは、ポートの `fc_clock_now_us64()`（`cycle_timer.h`）を呼ぶ。
 SDKに触らないので、シミュレータは本物をそのままリンクし、コア1の役（パケットを書く、旗を立てる、ログを読む）を自分で演じる。
 
 - `mailbox_read` は `bool` を返す。書き込み途中で読み直しが上限（16回）を超えたら `false`（`dst` は変えない。呼ぶ側は前回の値で続け、次の周期で再試行。提案）。
 - `mailbox_write` の割り込み禁止は呼ぶ側の責任（`src/` はSDKに触れない）。
-- 旗の実体と `ipc_flags()` は `ipc_flags.c` にある。
+- 旗の実体と `ipc_flags()` は `ipc_flags.c` にある。`ipc_init()`（`ipc.c`）が旗とキュー3本をまとめて初期化する。
 
 ## 5. ホストのプロジェクトから使う
 
@@ -64,8 +65,8 @@ bool control_loop_run_once(control_loop_t *c, const imu_int1_event_t *ev);
 - 実機: `control_loop_step`（`control_loop_run` が繰り返す）が `imu_wait_int1` の結果を渡して呼ぶ。タイムアウト・救出もこちら。
 - シミュレータ: 仮想時間で作った `ev` を渡して直接呼ぶ（`imu_int1_pin_is_high` は false を返してよい）。
 - 中から呼ぶのは `imu_init`（起動時）`imu_read_fifo`、`imu_config_check_next`、`imu_config_rewrite`、`motor_pwm_*`、`battery_update`、`fc_clock_*`、`fc_wdt_*`、mailbox / ipc_flags だけ。すべてヘッダ越し。
-- リンクに必要なもの: 上のポート4つ（imu, motor_pwm, 時計/WDT, batt_adc）に加え、`mailbox_*` `ipc_flags_*` と `ipc_flags()`（ipc.h）。
-  本物は `src/mailbox.c` と `src/ipc_flags.c`（実装済み）なので、シミュレータもホスト試験もそのままリンクする。
+- リンクに必要なもの: 上のポート4つ（imu, motor_pwm, 時計/WDT, batt_adc）に加え、`mailbox_*` `ipc_flags_*` `ipc_*`（キュー）と `ipc_flags()`（ipc.h）。
+  本物は `src/mailbox.c` `src/ipc_flags.c` `src/spsc_ring.c` `src/ipc.c`（実装済み）なので、シミュレータもホスト試験もそのままリンクする。
 - 例: `test/test_loop.c` が、ここに書いたとおりの使い方（偽物の IMU を `fake_imu_*` で操作）をしている。
 
 ## 7. 制御4モジュールのC/C++切り替え（提案）
