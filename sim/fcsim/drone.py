@@ -86,9 +86,13 @@ class ImuParams:
     # ↑ 機体座標。HW設計書7章: 静止でも z軸が +0.44dps ずれていた（x・yは書かれていないので0）
     accel_bias_g: np.ndarray = field(default_factory=lambda: np.zeros(3))
     # 重心から見たIMUの位置 [m]（機体座標 x前・y左・z上）。発注版基板ではIMUがPicoの左に約22mm
-    # （KiCadの配置 A2 X42.5 / Pico中心 X64.5、前が画面の上）。重心はPicoの中心とみなした（電池は裏面の中央）。
+    # （KiCadの配置 A2 X42.5 / Pico中心 X64.5、前が画面の上）。Picoの中心は機体の中心とみなした。
+    # 重心は実測（2026-11-30、HW設計書5章「重心の実測」、電池込み59.5g・電池は裏面の中央）で
+    # 中心から後ろへ約1.3mm・右へ約2.8mm、高さは基板の厚さの真ん中とほぼ同じ（約-0.1mm）。
+    # IMUのチップは基板の厚さの真ん中から約+6mm（モジュールが上面から3mm浮き、厚さ2mm、チップは上面）。
+    # → 重心から見て x = +0.0013、y = 0.022 + 0.0028、z = +0.006 を丸めた値。
     # 回ると遠心力 ω×(ω×r) と角加速度の分 ω̇×r が加速度に乗る（2026-11-22 突き合わせ #3）。0にすれば重心に置いた形
-    pos_body_m: np.ndarray = field(default_factory=lambda: np.array([0.0, 0.022, 0.0]))
+    pos_body_m: np.ndarray = field(default_factory=lambda: np.array([0.001, 0.025, 0.006]))
 
 
 @dataclass
