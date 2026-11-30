@@ -16,6 +16,38 @@ public struct LinkStatus: Codable, Sendable, Equatable {
     public var estopLatched = false
     /// 50Hz の周期が予定からどれだけ遅れたか（直近の最大）[ms]
     public var maxTickLateMs: Double = 0
+    /// 機体とのやり取り
+    public var drone = DroneLinkStatus()
+
+    public init() {}
+}
+
+/// 機体とのやり取りの様子（通信係が数える）。
+public struct DroneLinkStatus: Codable, Sendable, Equatable {
+    /// 送り先の機体の IP（未設定なら nil）
+    public var host: String?
+    /// いま送っているもの
+    public var sending: Sending = .nothing
+    /// 機体へ送った操縦パケットの数
+    public var controlSent: UInt64 = 0
+    /// 正しく受け取ったログパケットの数
+    public var logPackets: UInt64 = 0
+    /// 受け取ったレコードの数
+    public var records: UInt64 = 0
+    /// 目印・版・CRC・長さが合わずに捨てたパケットの数
+    public var badPackets: UInt64 = 0
+    /// レコードの通し番号の飛びから数えた、届かなかったレコードの数（Wi-Fi で落ちた分と機体が捨てた分の合計）
+    public var missingRecords: UInt64 = 0
+    /// 最後にログを受け取ってからの時間 [秒]（受け取っていなければ nil）
+    public var lastLogAge: Double?
+    /// 最後に受け取ったレコード
+    public var latest: LogRecord?
+
+    public enum Sending: String, Codable, Sendable {
+        case nothing
+        case control
+        case watch
+    }
 
     public init() {}
 }
@@ -26,6 +58,8 @@ public enum LinkRequest: Codable, Sendable, Equatable {
     case shutdown
     /// 非常停止の旗を下ろす
     case clearEstop
+    /// 機体の IP を設定する（空文字なら送らない）
+    case setDroneHost(String)
 }
 
 public enum LinkCoding {

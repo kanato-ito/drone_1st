@@ -9,6 +9,7 @@ let package = Package(
     products: [
         .executable(name: "GroundStation", targets: ["GroundStation"]),
         .executable(name: "GSLink", targets: ["GSLink"]),
+        .executable(name: "FakeDrone", targets: ["FakeDrone"]),
     ],
     targets: [
         // 画面と通信係の両方が使う部品（ゲームパッドの値→操縦の指令、メッセージの形式、UDP）
@@ -17,6 +18,8 @@ let package = Package(
         .executableTarget(name: "GSLink", dependencies: ["GSShared"]),
         // 画面
         .executableTarget(name: "GroundStation", dependencies: ["GSShared"]),
+        // にせの機体：機体の代わりに操縦を受け、ログを返す（表示と送受信の確認用）
+        .executableTarget(name: "FakeDrone", dependencies: ["GSShared"]),
         .testTarget(name: "GSSharedTests", dependencies: ["GSShared"]),
     ]
 )
