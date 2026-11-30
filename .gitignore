@@ -2,3 +2,5 @@ HW/
 .DS_Store
 build/
 experiments/
+# Wi-Fi の接続情報（見本は firmware/wifi_secrets.cmake.example）
+firmware/wifi_secrets.cmake

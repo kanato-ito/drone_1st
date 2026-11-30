@@ -37,6 +37,9 @@ SDKに触らないので、シミュレータは本物をそのままリンク�
 - `mailbox_write` の割り込み禁止は呼ぶ側の責任（`src/` はSDKに触れない）。
 - 旗の実体と `ipc_flags()` は `ipc_flags.c` にある。`ipc_init()`（`ipc.c`）が旗とキュー3本をまとめて初期化する。
 
+コア1の通信（Wi-Fi・lwIP・USB表示）は `src/port_pico/comm_core1_pico.c`（SDKに触る。drone_fw だけがリンクし、Wi-Fi の接続情報もここにだけ渡す）。
+ワイヤ形式の変換（エンコード・デコード・CRC・TCPフレーム）は純粋C11の `src/comm_wire.c` に分けてあり、ホストで試験する。シミュレータはコア1を使わず、コア1の役を自分で演じる（`mailbox_write`・旗・`ipc_log_pop`）。詳細は [step4_comm.md](step4_comm.md)。
+
 ## 5. ホストのプロジェクトから使う
 
 `firmware/cmake/fc_sources.cmake` はSDKを呼ばないので、ホストのCMakeから include できる。

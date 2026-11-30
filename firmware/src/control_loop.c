@@ -9,7 +9,7 @@
  *   → （降下中なら着地判定）→ （IMU設定の不一致があり、モーター停止中なら imu_config_rewrite、提案）
  *   → 状態機械 → 制御器の選択と実行（PIDは常に影として。入力の角速度はLPF後） → 見張り役
  *   → thrust_model + mixer → motor_pwm_set / motor_pwm_stop → timing終了 → ログ組み立て
- *   → ログをキューへ（ipc_log_push。待たない） → fc_wdt_feed → INT1ピンの確認
+ *   → ログをキューへ（ipc_log_push。待たない。params.comm.log_every_n 周期に1件） → fc_wdt_feed → INT1ピンの確認
  */
 #include <math.h>
 #include <string.h>
@@ -172,6 +172,22 @@ static void reply(uint32_t request_id, cmd_result_t result)
 }
 
 /**
+ * SET_PARAM / GET_PARAM の返信。param_id と「処理後の今の値」を入れる（拒否でも今の値。未知IDは value 0）。
+ * 同じ周期の値の一貫性のため、読むのもコア0のここで行う。
+ */
+static void reply_param(const control_loop_t *c, uint32_t request_id, cmd_result_t result, uint16_t param_id)
+{
+    cmd_reply_t r;
+    memset(&r, 0, sizeof(r));
+    r.request_id = request_id;
+    r.result = (uint8_t)result;
+    r.param_id = param_id;
+    float v = 0.0f;
+    r.value = params_get_by_id(c->params, param_id, &v) ? v : 0.0f;
+    (void)ipc_reply_push(&r);
+}
+
+/**
  * コマンドを1周期に最大 IPC_CMD_MAX_PER_CYCLE 件処理して、1件ごとに返信する（request_id はそのまま返す）。
  * 変更系（SET_PARAM / POLICY_*）は飛行指示待機のときだけ受け付ける（それ以外は REJECTED_STATE）。
  * 残りは次の周期に回す（周期を伸ばさないため）。
@@ -192,7 +208,15 @@ static void process_commands(control_loop_t *c)
                 res = params_set_by_id(c->params, m.param_id, m.u.value)
                           ? CMD_RESULT_ACCEPTED : CMD_RESULT_REJECTED_INVALID;
             }
-            break;
+            reply_param(c, m.request_id, res, m.param_id);
+            continue;
+        case CMD_GET_PARAM: {
+            /* 読むだけなので状態に関係なく受け付ける。未知IDは REJECTED_INVALID（value 0） */
+            float v;
+            res = params_get_by_id(c->params, m.param_id, &v) ? CMD_RESULT_ACCEPTED : CMD_RESULT_REJECTED_INVALID;
+            reply_param(c, m.request_id, res, m.param_id);
+            continue;
+        }
         case CMD_SELECT_CONTROLLER:
             if (!control_loop_params_change_allowed(c)) {
                 res = CMD_RESULT_REJECTED_STATE;
@@ -502,7 +526,12 @@ bool control_loop_run_once(control_loop_t *c, const imu_int1_event_t *ev)
     build_log(c, as);
     /* 非常停止中・IMU途絶の周期（ev==NULL）でもここまで来るので、ログは積まれ続ける。
      * 満杯なら捨てて数える（待たない）。seq と dropped_total は ipc_log_push が付ける */
-    (void)ipc_log_push(&c->log);
+    /* 間引き: 周期番号が log_every_n の倍数の周期だけ積む（既定1は毎周期）。seq は積んだ／捨てた記録にだけ進む */
+    {
+        uint32_t every = p->comm.log_every_n;
+        if (every < 1u) every = 1u;   /* 0 は params_validate が弾くが、割り算の保険 */
+        if ((c->timing.cycle_index % every) == 0u) (void)ipc_log_push(&c->log);
+    }
 
     fc_wdt_feed();   /* 非常停止中も毎周期。止まったら再起動して非常停止に入る */
     c->stats.wdt_feeds++;

@@ -135,6 +135,14 @@ typedef struct {
     int8_t axis_map[3];   /**< 機体のx,y,zに使う基板の軸 (±1..±3, 符号が向き) */
 } imu_mount_params_t;
 
+/**
+ * 通信（コア1）まわり。ログの間引き。
+ * 間引きはコア0の control_loop が行う（周期番号 % log_every_n == 0 の周期だけ ipc_log_push）。
+ */
+typedef struct {
+    uint32_t log_every_n;   /**< 何周期に1件ログを積むか（1..100、既定1＝毎周期）。seq は積んだ／捨てた記録にだけ進む */
+} comm_params_t;
+
 /** 全パラメータ。 */
 typedef struct {
     uint32_t             version;
@@ -148,17 +156,71 @@ typedef struct {
     policy_norm_params_t policy_norm;
     imu_mount_params_t   imu_mount;
     gyro_filter_params_t gyro_filter;
+    comm_params_t        comm;
 } params_t;
 
-/** TCPの SET_PARAM で指定するID（提案。代表のみ、実装時に追加）。 */
+/** 範囲チェックで使う log_every_n の上限。 */
+#define PARAM_LOG_EVERY_N_MAX 100u
+
+/**
+ * SET_PARAM / GET_PARAM で指定するID。一覧表は docs/step4_comm.md（Mac側の操縦アプリが見る）。
+ * 整数の項目（ms・us・周期数）も float で受け渡し、整数でない値・範囲外は拒否する。
+ * 含めないもの: version、policy_norm（方策の入出力の正規化）、imu_mount、airframe.mixer_sign（符号表。確定済みで実行中に変えない）。
+ *
+ * PID: 外側 angle は 1 + 軸×6 + 項目、内側 rate は 20 + 軸×6 + 項目。
+ *   軸 = roll 0 / pitch 1 / yaw 2。項目 = kp 0 / ki 1 / kd 2 / i_limit 3 / out_limit 4 / d_lpf_hz 5。
+ *   （例: 1 = angle roll kp、13 = angle yaw kp、20 = rate roll kp、32 = rate yaw kp、37 = rate yaw d_lpf_hz）
+ */
 typedef enum {
-    PARAM_ID_PID_ANGLE_KP_ROLL = 1,
-    PARAM_ID_PID_RATE_KP_ROLL  = 20,
-    /* ... 他の軸・項目は実装時に追加 */
-    PARAM_ID_TILT_TAKEOVER_RAD = 100,
-    PARAM_ID_TILT_ESTOP_RAD    = 101,
-    PARAM_ID_COMM_TIMEOUT_MS   = 102,
-    PARAM_ID_BATT_V_LOW        = 120
+    PARAM_ID_PID_ANGLE_KP_ROLL = 1,     /* 1..18: 外側 angle（上の式） */
+    PARAM_ID_PID_RATE_KP_ROLL  = 20,    /* 20..37: 内側 rate（上の式） */
+    PARAM_ID_PID_I_ENABLE_THRUST_G = 38,
+
+    PARAM_ID_ATT_TAU_S              = 40,
+    PARAM_ID_ATT_STILL_GYRO_STD_RPS = 41,
+    PARAM_ID_ATT_STILL_GYRO_ABS_MAX_RPS = 42,
+    PARAM_ID_ATT_STILL_ACCEL_TOL_G  = 43,
+    PARAM_ID_ATT_STILL_HOLD_MS      = 44,
+    PARAM_ID_ATT_STILL_WINDOW_S     = 45,
+    PARAM_ID_ATT_BIAS_TAU_S         = 46,
+
+    PARAM_ID_AF_THRUST_K_G_PER_VDUTY   = 50,
+    PARAM_ID_AF_VOLTAGE_MIN_CALC_V     = 51,
+    PARAM_ID_AF_THROTTLE_FULL_THRUST_G = 52,
+    PARAM_ID_AF_DUTY_MAX               = 53,
+
+    PARAM_ID_TILT_TAKEOVER_RAD = 100,   /* guard */
+    PARAM_ID_TILT_ESTOP_RAD    = 101,   /* safety */
+    PARAM_ID_COMM_TIMEOUT_MS   = 102,   /* safety */
+    PARAM_ID_SAFETY_IMU_TIMEOUT_US   = 103,
+    PARAM_ID_SAFETY_WDT_TIMEOUT_MS   = 104,
+    PARAM_ID_SAFETY_ARM_LEVEL_TOL_RAD = 105,
+    PARAM_ID_SAFETY_ARM_THROTTLE_TOL = 106,
+    PARAM_ID_SAFETY_IDLE_THROTTLE    = 107,
+
+    PARAM_ID_GUARD_RATE_TAKEOVER_RPS = 110,
+    PARAM_ID_GUARD_POLICY_SAT_RATIO  = 111,
+    PARAM_ID_GUARD_POLICY_SAT_CYCLES = 112,
+    PARAM_ID_GUARD_POLICY_BUDGET_US  = 113,
+
+    PARAM_ID_BATT_V_LOW        = 120,
+    PARAM_ID_BATT_ADC_DIVIDER_RATIO = 121,
+    PARAM_ID_BATT_LPF_TAU_S    = 122,
+    PARAM_ID_BATT_ADC_VREF_V   = 123,
+    PARAM_ID_BATT_V_MAX        = 124,
+    PARAM_ID_BATT_V_MIN        = 125,
+    PARAM_ID_BATT_LOW_HOLD_MS  = 126,
+
+    PARAM_ID_DESCENT_THRUST_RATIO   = 130,
+    PARAM_ID_DESCENT_MAX_TIME_MS    = 131,
+    PARAM_ID_DESCENT_SHOCK_G        = 132,
+    PARAM_ID_DESCENT_QUIET_RATE_RPS = 133,
+    PARAM_ID_DESCENT_QUIET_ACCEL_TOL_G = 134,
+    PARAM_ID_DESCENT_QUIET_HOLD_MS  = 135,
+
+    PARAM_ID_GYRO_FILTER_CUTOFF_HZ = 140,
+
+    PARAM_ID_LOG_EVERY_N = 150
 } param_id_t;
 
 /** 既定値（仮）を入れる。コア0、起動時に1回。 */
@@ -167,8 +229,18 @@ void params_set_defaults(params_t *p);
 /** 値の範囲チェック（負のゲイン、NaN、順序の矛盾など）。コア0、起動時とパラメータ変更時。 */
 bool params_validate(const params_t *p);
 
-/** ID指定で1つ変更。範囲外・未知IDは false。コア0、飛行指示待機でのコマンド処理時のみ。 */
+/**
+ * ID指定で1つ変更。未知ID・非有限・整数項目に整数でない値・範囲外は false（値は元のまま）。
+ * 変更後の写しを params_validate して、通ったときだけ反映する。
+ * コア0、飛行指示待機でのコマンド処理時のみ。
+ */
 bool params_set_by_id(params_t *p, uint16_t id, float value);
+
+/**
+ * ID指定で今の値を読む。未知IDは false（*out は変えない）。整数項目は float に直して返す（2^24 を超える値は丸まる）。
+ * コア0、コマンド処理（GET_PARAM / SET_PARAM の返信）で。
+ */
+bool params_get_by_id(const params_t *p, uint16_t id, float *out);
 
 /** 唯一のパラメータ実体への読み取りポインタ。コア0、随時。 */
 const params_t *params_get(void);

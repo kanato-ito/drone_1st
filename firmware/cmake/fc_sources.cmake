@@ -2,6 +2,8 @@
 #   FC_INCLUDE_DIR         ... ヘッダの場所
 #   FC_CORE_SOURCES        ... 純粋C11。そのまま全部リンクする
 #   FC_PORT_PICO_SOURCES   ... Pico SDK に触る実機用。シミュレータは使わず、同じヘッダを自前の.cで実装する
+#   FC_COMM_PICO_SOURCES   ... コア1の通信（Wi-Fi・lwIP）。SDKの cyw43 / lwIP に触るので FC_PORT_PICO_SOURCES とは別にし、
+#                              drone_fw だけがリンクする（firmware/CMakeLists.txt）
 #   FC_CPP_MODULES         ... 入力（リスト、既定は空）。C++版に切り替えるモジュール名。
 #                              使える名前: thrust_model mixer controller_pid attitude
 #                              例: -DFC_CPP_MODULES="thrust_model;mixer"
@@ -32,6 +34,7 @@ set(FC_CORE_SOURCES
     ${_FC_ROOT}/src/ipc_flags.c
     ${_FC_ROOT}/src/spsc_ring.c
     ${_FC_ROOT}/src/ipc.c
+    ${_FC_ROOT}/src/comm_wire.c
 )
 
 # ---- C++版への切り替え（提案: kanato が1つずつ書き換えるので、モジュールごとに独立して切り替える）----
@@ -65,4 +68,9 @@ set(FC_PORT_PICO_SOURCES
     ${_FC_ROOT}/src/port_pico/motor_pwm.c
     ${_FC_ROOT}/src/port_pico/batt_adc_pico.c
     ${_FC_ROOT}/src/port_pico/clock_wdt_pico.c
+)
+
+# コア1の通信本体（pico_cyw43_arch_lwip_poll に触る）。SSID・パスワードの定義を受けるので、ほかのアプリには混ぜない
+set(FC_COMM_PICO_SOURCES
+    ${_FC_ROOT}/src/port_pico/comm_core1_pico.c
 )

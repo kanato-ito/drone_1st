@@ -22,13 +22,14 @@ typedef enum {
     CMD_SET_PARAM,
     CMD_SELECT_CONTROLLER,
     CMD_POLICY_CHUNK,
-    CMD_POLICY_COMMIT
+    CMD_POLICY_COMMIT,
+    CMD_GET_PARAM         /**< 5。パラメータを読むだけ。状態に関係なく受け付ける（コア0の process_commands で処理） */
 } cmd_type_t;
 
 typedef struct {
     uint8_t  type;        /**< cmd_type_t */
     uint8_t  reserved;
-    uint16_t param_id;    /**< SET_PARAM */
+    uint16_t param_id;    /**< SET_PARAM / GET_PARAM */
     uint32_t request_id;  /**< 返信と対応づける */
     union {
         float value;                                   /**< SET_PARAM */
@@ -45,10 +46,16 @@ typedef enum {
     CMD_RESULT_REJECTED_BUSY
 } cmd_result_t;
 
+/**
+ * 返信。SET_PARAM / GET_PARAM は param_id と「処理後の機体の今の値」を value に入れる（拒否でも今の値。
+ * 未知IDの GET は REJECTED_INVALID・value 0）。それ以外のコマンドは param_id 0・value 0。
+ */
 typedef struct {
     uint32_t request_id;
     uint8_t  result;      /**< cmd_result_t */
-    uint8_t  reserved[3];
+    uint8_t  reserved;
+    uint16_t param_id;
+    float    value;
 } cmd_reply_t;
 
 #ifdef __cplusplus

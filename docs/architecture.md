@@ -94,7 +94,7 @@ flowchart LR
 | `mailbox.h` `control_packet.h` | 操縦内容の受け渡し | 書く=1 読む=0 | 受信時 / ループ | 4章 | 上書き1個。古い操縦は意味がないのでキューにしない |
 | `ipc_flags.h` | 非常停止・ディスアームの旗 | 立てる=1 下ろす=0 | 同上 | 4章 | 最新値でなく「要求があった」を落とさないため、メールボックスとは別 |
 | `spsc_ring.h` `cmd_msg.h` `log_record.h` `ipc.h` | キュー本体、メッセージ型、ログ/コマンド/返信の入口 | 0⇄1 | ループ / コア1のループ | 4章 | 満杯時の方針だけ`ipc.h`の関数側に持たせ、リングは中立にした |
-| `comm_core1.h` | Wi-Fi(UDP/TCP)とUSB、パケット変換 | 1 | コア1のループ | 3,6章 | 変換関数を純粋関数にしてPCで試験する |
+| `comm_core1.h` `comm_wire.h` | Wi-Fi(UDP/TCP)とUSB（入口 `comm_core1_entry`）、パケット変換（`comm_wire`） | 1 | コア1のループ | 3,6章 | 変換関数を純粋関数にしてPCで試験する（実装済み）。仕様は [step4_comm.md](step4_comm.md) |
 | `board_pins.h` | ピン定数 | - | - | 1章 | 変更不可の値を1か所に |
 
 SDK依存: ヘッダはどれもSDKの型を使わない（`uint`などを出さない）。ISRのコールバックは`.c`側でSDKの形に合わせ`imu_on_int1_edge()`を呼ぶ。理由は、PCで構文・単体試験でき、SDKのバージョン差がヘッダに波及しないため。
@@ -128,7 +128,7 @@ SDK依存: ヘッダはどれもSDKの型を使わない（`uint`などを出さ
 | ② IMUのFIFO読み出し | WHO_AM_I→FIFO設定→INT1→全読み | `board_pins.h` `fc_types.h` `imu_lsm6dsv16x.h` `cycle_timer.h`(時計のみ) |
 | ③a 制御の信号の流れ（実装済み） | 姿勢推定→2段PID→ミキサー→推力換算→PWM、電池ADC、ホストPC単体試験、`control_bench` | `attitude` `controller` `controller_pid` `mixer` `thrust_model` `motor_pwm` `battery` `params`（詳細: [step3a_control_chain.md](step3a_control_chain.md)） |
 | ③b 状態遷移・安全（実装済み） | `flight_state`、`guard`（見張り役）、`emergency_descent`、WDT本実装、タイミングログ（`cycle_timing_*`）、`control_loop`（目標はパケットのスロットル等）、ホスト試験（IMU・PWM・時計・WDT・ADC・mailbox・ipc_flags の偽物）、`loop_bench`（詳細: [step3b_state_safety.md](step3b_state_safety.md)） | `flight_state` `guard` `emergency_descent` `control_loop` `cycle_timer` |
-| ④ コア間リングバッファ（一部実装: リング・ログ・コマンド処理。コア1の通信 `comm_core1` はまだ） | リング、ログ、コマンド、コア1 | `spsc_ring` `log_record` `cmd_msg` `ipc` `ipc_flags` `mailbox` `control_packet` `comm_core1` |
+| ④ コア間リングバッファとコア1の通信（実装済み。実機での確認はこれから） | リング、ログ、コマンド、コア1（Wi-Fi UDP/TCP・USB表示）、`comm_wire`（ワイヤ形式）、GET_PARAM とパラメータIDの全項目、ログの間引き、本体 `drone_fw`、確認用 `tools/comm_check.py`（詳細: [step4_comm.md](step4_comm.md)） | `spsc_ring` `log_record` `cmd_msg` `ipc` `ipc_flags` `mailbox` `control_packet` `comm_core1` `comm_wire` |
 
 ## 5. 矛盾しそうな点・決まっていない点
 
@@ -161,8 +161,8 @@ SDK依存: ヘッダはどれもSDKの型を使わない（`uint`などを出さ
 | 18 | 時間のしきい値: 通信途絶、WDT、電池低下、降下スロットル比・上限時間 | `params.h`に置く。初期値は.cで仮置き。**③bで使い始めた**（通信途絶500ms、WDT100ms、降下比0.9・上限3000ms、着地の静かさ500msなど。すべて仮）。`params_validate` が矛盾を検査 |
 | 19 | 非常停止中のループの回し方（IMUが死んでいてINT1が来ない） | **実装済み（③b）**: 時間基準（INT1待ちのタイムアウト5ms）で`run_once`を回し、ログの組み立てとWDT餌やりを続ける。ログの送信は④（メモは「PCへ送り続ける」） |
 | 20 | 「PCとつながった」の定義。待機・通信待機での通信途絶の扱い | **実装済み（③b、提案のまま）**: 最初の有効パケット受信。待機中の途絶は通信待機へ戻す。再接続後のアームは旗の押し直しが必要 |
-| 21 | Wi-FiはAP/ステーション、ポート、パケット形式、CRC、USBの用途 | ワイヤ形式は`comm_*`の変換関数に閉じ込めた。USBは当面デバッグ表示（提案） |
-| 22 | ログ量: 1周期1件(約100B)×940Hzは約94KB/s | ログは間引き可能に（提案）。まず実測 |
+| 21 | Wi-FiはAP/ステーション、ポート、パケット形式、CRC、USBの用途 | **決定（2026-11-30）**: ステーション（家のルーター、IPはルーター側で固定、Pico は DHCP）。UDP 47001（操縦・見ているだけ）、UDP 47002（ログ、送り先は最後に有効な操縦／見ているだけの送り元IP）、TCP 47003（設定。同時に1クライアント）。リトルエンディアン・項目を詰める、先頭に目印"D1"・版・種類、末尾に CRC-32（IEEE）。USBはコア1の状態表示（1秒に1回）。詳細は [step4_comm.md](step4_comm.md)。変換関数は `comm_wire`（純粋C、ホスト試験済み）。AP は未実装（Wi-Fi接続の関数1か所を替えればよい形） |
+| 22 | ログ量: 1周期1件(約100B)×940Hzは約94KB/s | **決定（2026-11-30）**: コア1が最大8件（最初の1件から20msまで）をまとめて1パケット（828B）で送る。間引きは params の `log_every_n`（1〜100、既定1）で、コア0が「周期番号 % n == 0」の周期だけ積む（seq は積んだ／捨てた記録にだけ進むので欠落検出は変わらない）。実測は [step4_comm.md](step4_comm.md) の合格条件で確認 |
 | 23 | パラメータの永続化(フラッシュ保存) | 当面は起動のたびに既定値＋TCPで設定 |
 | 24 | モーター駆動ゲートの起動時・WDTリセット時の電位（ハード側） | ローサイドN-MOSFETで反転なし（デューティ0=Low=停止、HW設計書4.2）。ゲートは10kΩでプルダウン。RP2350のエラッタE9（モーター回路の解説 付録A：A2ステップでは8.2kΩ以下推奨）は未解決。リセット中にモーターが回らないか。③bでWDTが有効になったので、リセット時にPWMピンが0になる（ピンがハイインピーダンスにならない）ことの確認が必要になった。loop_bench の `w`（WDT試験）は停止状態のときだけ受け付ける |
 | 25 | FIFO読み出しの方式（1回のバースト、DMA） | まずポーリングの単純な形。DS確認 |
@@ -191,12 +191,12 @@ drone_1st/
   docs/architecture.md
   firmware/
     include/          ← 今回作った .h
-    src/              ← 純粋C11（SDKなし）。attitude, controller*, mixer, thrust_model, params, battery, cycle_timer, flight_state, guard, emergency_descent, control_loop
-      port_pico/      ← Pico SDK に触る唯一の場所: imu_lsm6dsv16x, motor_pwm, batt_adc_pico, clock_wdt_pico
+    src/              ← 純粋C11（SDKなし）。attitude, controller*, mixer, thrust_model, params, battery, cycle_timer, flight_state, guard, emergency_descent, control_loop, mailbox, ipc*, spsc_ring, comm_wire
+      port_pico/      ← Pico SDK に触る唯一の場所: imu_lsm6dsv16x, motor_pwm, batt_adc_pico, clock_wdt_pico, comm_core1_pico（コア1の通信。drone_fw だけ）
     cmake/fc_sources.cmake ← ソース一覧（SDKなし。ホストのCMakeからも include できる）
-    test/             ← PCで試す純粋モジュール（③a: attitude, controller_pid, mixer, thrust_model。③b: flight_state, guard, emergency_descent, control_loop と、ポート・mailbox・ipc_flags の偽物）、spsc_ring・ipc（④の一部）。comm_* は④の残りで足す
-    apps/             ← ブレッドボード試験アプリ（imu_fifo_test, control_bench, loop_bench）
+    test/             ← PCで試す純粋モジュール（③a: attitude, controller_pid, mixer, thrust_model。③b: flight_state, guard, emergency_descent, control_loop と、ポート・mailbox・ipc_flags の偽物）、spsc_ring・ipc・comm_wire・params のID指定（④）。comm_wire（④）
+    apps/             ← ブレッドボード試験アプリ（imu_fifo_test, control_bench, loop_bench, motor_test）と本体 drone_fw
     CMakeLists.txt    ← ステップ②で作成（PICO_BOARD=pico2_w、ライブラリ fc_core + fc_port_pico + 試験アプリ）
 ```
 
-起動の流れ（`main.c`、提案）: コア0で `params_set_defaults` → `ipc_init` → `multicore_launch_core1(comm_core1_entry)`（Wi-Fi/USB初期化はコア1の中） → `control_loop_init` → `control_loop_run`。WDTは初期化が済んだ後に開始し、餌やりはコア0だけが行う（コア1の停止は通信途絶として検出する）。
+起動の流れ（`apps/drone_fw.c`、実装済み）: コア0で `params_set_defaults` → `ipc_init` → `multicore_launch_core1(comm_core1_entry)`（Wi-Fi/USB初期化はコア1の中） → `control_loop_init` → `control_loop_run`。WDTは初期化が済んだ後に開始し、餌やりはコア0だけが行う（コア1の停止は通信途絶として検出する）。
