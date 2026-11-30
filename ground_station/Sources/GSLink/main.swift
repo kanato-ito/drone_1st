@@ -1,6 +1,7 @@
 // 通信係（GSLink）：画面とは別のプロセスで動き、コントローラーを読んで 50Hz で指令を作る。
 // 画面が固まったり落ちたりしても、ここは止まらない（設計メモ2章）。
 // いまは指令を画面に知らせるだけ。機体へ送るのはステップ4（パケットの形式が決まってから）。
+import AppKit
 import Foundation
 import GameController
 import GSShared
@@ -155,4 +156,9 @@ requestThread.name = "gslink.requests"
 requestThread.start()
 
 print("[GSLink] 起動しました（\(Int(ControlTiming.sendHz))Hz）")
-dispatchMain()
+
+// GameController はコントローラーの接続をメインの RunLoop で知らせるので、
+// dispatchMain() ではなくアプリとして RunLoop を回す。画面・Dock のアイコンは出さない。
+let app = NSApplication.shared
+app.setActivationPolicy(.prohibited)
+app.run()
