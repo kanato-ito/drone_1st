@@ -49,7 +49,10 @@ public final class FlightLogWriter: @unchecked Sendable {
     }
 
     public func append(_ entry: Entry, _ payload: Data, at time: Date = Date()) {
-        let ns = UInt64((max(0, time.timeIntervalSince1970) * 1e9).rounded())
+        // 秒の整数部と小数部を分けて ns にする。まとめて 1e9 倍すると、Double の刻み（いまの時刻だと 256ns）で丸まってしまう
+        let t = max(0, time.timeIntervalSince1970)
+        let whole = t.rounded(.down)
+        let ns = UInt64(whole) * 1_000_000_000 + UInt64(((t - whole) * 1e9).rounded())
         queue.async {
             var w = ByteWriter()
             withUnsafeBytes(of: ns.littleEndian) { w.append(contentsOf: $0) }
