@@ -18,6 +18,8 @@ public struct LinkStatus: Codable, Sendable, Equatable {
     public var maxTickLateMs: Double = 0
     /// 機体とのやり取り
     public var drone = DroneLinkStatus()
+    /// 記録しているファイル（作れなかったら nil）
+    public var logFile: String?
 
     public init() {}
 }

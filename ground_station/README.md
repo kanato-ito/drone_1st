@@ -29,6 +29,11 @@ swift test
 - 機体はログ（8件まで 1 パケット、8件で 828B）を、送ってきた相手の `IP:47002` へ返す
 - 形式は `Sources/GSShared/WireFormat.swift` と `LogRecord.swift`（ファームの log_record_t と同じ順）
 
+## 記録
+
+通信係は起動のたびに `~/Documents/drone_logs/日時.d1log` を作り、送った操縦・受けたログ・出来事（コントローラーの切断など）を時刻つきで残す。
+形式は `Sources/GSShared/FlightLogWriter.swift` の説明のとおり（中のパケットは線の上のバイト列そのまま）。全部のログを受けると約 100KB/秒（1時間で約 360MB）。
+
 ## にせの機体で試す
 
 ```

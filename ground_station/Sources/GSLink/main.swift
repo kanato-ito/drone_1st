@@ -27,6 +27,27 @@ do {
     exit(1)
 }
 
+// 送ったもの・受けたもの・出来事の記録（~/Documents/drone_logs/日時.d1log）
+let flightLog: FlightLogWriter? = {
+    let dir = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Documents/drone_logs", isDirectory: true)
+    do {
+        let w = try FlightLogWriter(directory: dir)
+        print("[GSLink] 記録：\(w.url.path)")
+        w.event("通信係を起動")
+        return w
+    } catch {
+        print("[GSLink] 記録のファイルを作れません（\(error)）。記録なしで続けます")
+        return nil
+    }
+}()
+
+/// 出来事を画面のログ（標準出力）と記録ファイルの両方に残す。
+func note(_ text: String) {
+    print("[GSLink] \(text)")
+    flightLog?.event(text)
+}
+
 // 裏に回っていてもコントローラーの入力を受け取る（設計メモ3章、案A）。
 GCController.shouldMonitorBackgroundEvents = true
 
@@ -42,6 +63,7 @@ final class LinkService {
     private var lastTickNanos: UInt64 = 0
     private var nextDueNanos: UInt64 = 0
     private var maxLateMs: Double = 0
+    private var lastEstopLatched = false
 
     // 機体とのやり取り
     private var droneHost: String?
@@ -88,9 +110,9 @@ final class LinkService {
             let trimmed = host.trimmingCharacters(in: .whitespaces)
             if trimmed.isEmpty {
                 self.droneHost = nil
-                print("[GSLink] 機体の IP を外しました。送信を止めます")
+                note("機体の IP を外しました。送信を止めます")
             } else if UDPSocket.isValidIPv4(trimmed) {
-                if self.droneHost != trimmed { print("[GSLink] 機体の IP：\(trimmed)") }
+                if self.droneHost != trimmed { note("機体の IP：\(trimmed)") }
                 self.droneHost = trimmed
             } else {
                 print("[GSLink] 機体の IP として読めません：\(trimmed)")
@@ -100,6 +122,7 @@ final class LinkService {
 
     /// 受信スレッドから呼ぶ。数えるのは queue の上で行う。
     func received(_ data: Data) {
+        flightLog?.append(.received, data)
         let now = DispatchTime.now().uptimeNanoseconds
         queue.async { self.handleLog(data, at: now) }
     }
@@ -127,7 +150,7 @@ final class LinkService {
                     if steps > 1 { drone.missingRecords += UInt64(steps - 1) }
                 } else {
                     // 番号が戻った＝機体が再起動した。数え直す
-                    print("[GSLink] ログの通し番号が戻りました（\(last) → \(rec.seq)）。機体が再起動したようです")
+                    note("ログの通し番号が戻りました（\(last) → \(rec.seq)）。機体が再起動したようです")
                 }
             }
             lastRecordSeq = rec.seq
@@ -139,7 +162,7 @@ final class LinkService {
         guard controller == nil, c.extendedGamepad != nil else { return }
         c.handlerQueue = queue
         controller = c
-        print("[GSLink] コントローラーがつながりました: \(c.vendorName ?? "不明")")
+        note("コントローラーがつながりました: \(c.vendorName ?? "不明")")
     }
 
     private func detach(_ c: GCController) {
@@ -147,7 +170,7 @@ final class LinkService {
         controller = nil
         disconnects += 1
         pilot.resetForDisconnect()
-        print("[GSLink] コントローラーが切れました（\(disconnects) 回目）。操縦の送信を止めます")
+        note("コントローラーが切れました（\(disconnects) 回目）。操縦の送信を止めます")
         // ほかにつながっているものがあれば使う
         if let other = GCController.controllers().first(where: { $0 !== c && $0.extendedGamepad != nil }) {
             attach(other)
@@ -179,6 +202,8 @@ final class LinkService {
             status.command = command
         }
         status.estopLatched = pilot.estopLatched
+        if pilot.estopLatched && !lastEstopLatched { note("非常停止の旗を立てました（B）") }
+        lastEstopLatched = pilot.estopLatched
 
         sendToDrone(command)
 
@@ -186,6 +211,7 @@ final class LinkService {
         drone.lastLogAge = lastLogNanos.map { now > $0 ? Double(now - $0) / 1e9 : 0 }
         status.drone = drone
         status.maxTickLateMs = maxLateMs
+        status.logFile = flightLog?.url.path
 
         if let data = LinkCoding.encode(status) {
             statusSocket.send(data, toPort: LinkPorts.uiStatus)
@@ -201,13 +227,17 @@ final class LinkService {
         }
         packetSeq &+= 1
         if let command {
-            droneSocket.send(Wire.encodeControl(seq: packetSeq, command), toHost: host, port: Wire.dronePort)
+            let packet = Wire.encodeControl(seq: packetSeq, command)
+            droneSocket.send(packet, toHost: host, port: Wire.dronePort)
+            flightLog?.append(.sent, packet)
             drone.controlSent += 1
             drone.sending = .control
         } else {
             drone.sending = .watch
             if seq % watchEveryTicks == 0 {
-                droneSocket.send(Wire.encodeWatch(seq: packetSeq), toHost: host, port: Wire.dronePort)
+                let packet = Wire.encodeWatch(seq: packetSeq)
+                droneSocket.send(packet, toHost: host, port: Wire.dronePort)
+                flightLog?.append(.sent, packet)
             }
         }
     }
@@ -237,10 +267,11 @@ let requestThread = Thread {
               let request = LinkCoding.decode(LinkRequest.self, from: data) else { continue }
         switch request {
         case .shutdown:
-            print("[GSLink] 画面から終了の指示を受けました")
+            note("画面から終了の指示を受けました")
+            flightLog?.flush()
             exit(0)
         case .clearEstop:
-            print("[GSLink] 非常停止の旗を下ろします")
+            note("非常停止の旗を下ろします（画面の操作）")
             service.clearEstop()
         case .setDroneHost(let host):
             service.setDroneHost(host)

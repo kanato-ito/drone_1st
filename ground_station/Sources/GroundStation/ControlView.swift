@@ -55,6 +55,12 @@ struct ControlView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(linkText).font(.headline)
                 Text(detailText).font(.caption).foregroundStyle(.secondary)
+                if let path = link.status?.logFile {
+                    Text("記録：\(path)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
             }
         }
     }
