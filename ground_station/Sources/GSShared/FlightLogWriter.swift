@@ -49,7 +49,7 @@ public final class FlightLogWriter: @unchecked Sendable {
     }
 
     public func append(_ entry: Entry, _ payload: Data, at time: Date = Date()) {
-        let ns = UInt64(max(0, time.timeIntervalSince1970) * 1e9)
+        let ns = UInt64((max(0, time.timeIntervalSince1970) * 1e9).rounded())
         queue.async {
             var w = ByteWriter()
             withUnsafeBytes(of: ns.littleEndian) { w.append(contentsOf: $0) }
