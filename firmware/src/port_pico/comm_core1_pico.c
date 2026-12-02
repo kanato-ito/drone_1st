@@ -12,7 +12,8 @@
  *   - TCP 47003（同時に1クライアント）: フレーム → cmd_msg_t → ipc_cmd_push_wait(cmd, 0)、満杯なら1件保留して再試行。
  *     ipc_reply_pop → 接続中のクライアントへ。
  *   - Wi-Fi（ステーション）。接続は wifi_* の節にまとめてある（AP にするときはそこだけ替える）。
- *   - USB（stdio）に1秒に1回の状態表示。stdio の初期化もコア1（コア0は printf しない）。
+ *   - USB（stdio）に1秒に1回の状態表示。printf はコア1だけが使う。stdio の初期化はコア0（apps/drone_fw.c）。
+ *     SDK 2.3.1 の stdio_usb_init は既定のタイマー（default alarm pool）を持つコア＝コア0 でしか初期化しない（コア1で呼ぶと何もせず false を返す）ため。
  * 通信途絶の判定はしない（コア0の仕事）。
  */
 #include <stdio.h>
@@ -419,8 +420,6 @@ static void report(uint32_t sec)
 
 void comm_core1_entry(void)
 {
-    stdio_init_all();   /* USB。コア1で初期化する（USBの割り込みをコア1に届ける）。コア0は printf しない */
-
     if (cyw43_arch_init() != 0) {
         for (;;) {
             printf("[comm] cyw43_arch_init 失敗\n");

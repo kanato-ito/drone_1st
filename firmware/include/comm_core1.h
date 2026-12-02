@@ -2,7 +2,8 @@
  * @file comm_core1.h
  * @brief コア1の入口。Wi-Fi（UDP操縦・ログ、TCP設定）とUSB表示。
  *
- * Wi-FiとUSBの初期化は必ずコア1で行う（その割り込みをコア1に届けるため、設計メモ3章）。
+ * Wi-Fiの初期化はコア1で行う（その割り込みをコア1に届けるため、設計メモ3章）。USB（stdio）の初期化は
+ * 呼ぶ前にコア0で済ませておく（SDK 2.3.1 の stdio_usb_init は既定のタイマー（default alarm pool）を持つコア＝コア0 でしか初期化しない）。
  * コア0から multicore_launch_core1(comm_core1_entry) で起動する。
  * ワイヤ形式の変換（エンコード・デコード・CRC・TCPフレーム）は SDK 非依存の comm_wire.h にある。
  * 仕様は docs/step4_comm.md。実装は src/port_pico/comm_core1_pico.c（SDK・lwIP に触る）。
@@ -16,7 +17,7 @@ extern "C" {
 #endif
 
 /**
- * コア1の入口。USB・Wi-Fi を初期化し、以後
+ * コア1の入口。Wi-Fi を初期化し（USB はコア0で初期化済み）、以後
  *   UDP受信→mailbox_write（と非常停止・ディスアームの旗）、ipc_log_pop→UDP送信、
  *   TCP受信→コマンドキュー、返信キュー→TCP、1秒に1回のUSB表示
  * を繰り返す。戻らない。

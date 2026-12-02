@@ -197,7 +197,7 @@ if(_fc_drone_fw_ok)
 
     pico_set_program_name(drone_fw "drone_fw")
     pico_set_program_version(drone_fw "0.1")
-    pico_enable_stdio_usb(drone_fw 1)    # コア1が stdio_init_all で初期化。USB に1秒に1回の状態表示
+    pico_enable_stdio_usb(drone_fw 1)    # コア0が stdio_init_all で初期化（SDKの制約）、printf はコア1。USB に1秒に1回の状態表示
     pico_enable_stdio_uart(drone_fw 0)   # GP0 はM1。UARTは使わない
     pico_add_extra_outputs(drone_fw)
 endif()

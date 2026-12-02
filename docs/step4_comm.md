@@ -221,8 +221,11 @@ cmake --build firmware/build --target drone_fw          # firmware/build/drone_f
 
 ### 起動の順（drone_fw.c）
 
-`params_set_defaults` → `params_validate`（失敗なら止まる）→ `ipc_init` → コア1を起動 → `control_loop_init` → `control_loop_run`。
-WDT は `control_loop_init` の最後で始まり、餌やりはコア0だけ。コア0は printf しない。
+`stdio_init_all`（USB）→ `params_set_defaults` → `params_validate`（失敗なら止まる）→ `ipc_init` → コア1を起動 → `control_loop_init` → `control_loop_run`。
+WDT は `control_loop_init` の最後で始まり、餌やりはコア0だけ。コア0は printf しない（printf はコア1だけ）。
+
+**USB の初期化はコア0**（2026-12-02、実機で判明）: Pico SDK 2.3.1 の `stdio_usb_init()` は、既定のタイマー（default alarm pool）を持つコア＝コア0 以外で呼ぶと、何もせずに `false` を返す（`pico_stdio_usb/stdio_usb.c`）。最初はコア1で呼んでいたため USB が出なかった。
+そのため USB の割り込みと TinyUSB の処理（`tud_task`、約1msごと）はコア0で走る。これは `loop_bench`・`control_bench` と同じ条件で、処理時間の実測（平均192µs・最大333µs）にはもう入っている。ログの `wake_latency_us` と `proc_us` を `loop_bench` のときと比べて確かめる。
 
 ### USB の表示（コア1、1秒に1回）
 

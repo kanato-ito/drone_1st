@@ -3,9 +3,11 @@
  * @brief 本体ファーム: コア0 = 制御ループ、コア1 = 通信（Wi-Fi・USB）。
  *
  * 起動の順（architecture.md 6章）:
- *   params_set_defaults → params_validate（失敗なら止まる）→ ipc_init → コア1を起動（スタックを自前で指定）→ control_loop_init → control_loop_run
+ *   stdio_init_all（USB）→ params_set_defaults → params_validate（失敗なら止まる）→ ipc_init → コア1を起動（スタックを自前で指定）→ control_loop_init → control_loop_run
  * WDT は control_loop_init の最後で始まり、餌やりはコア0だけ（control_loop_run_once の中）。
- * コア0は printf しない（表示はコア1が1秒に1回、USB へ）。
+ * USB の初期化はコア0で行う（SDK 2.3.1 の stdio_usb_init は既定のタイマー（default alarm pool）を持つコア＝コア0 でしか初期化しない）。
+ *   USB の割り込みと TinyUSB の処理（tud_task、約1msごと）はコア0で走るが、loop_bench・control_bench と同じ条件。
+ *   printf を使うのはコア1だけ（コア0は printf しない。表示はコア1が1秒に1回）。
  *
  * モーター: CMake の FC_PWM_ENABLE（既定 OFF）が ON のときだけPWMを出す。OFF では control_loop_init の後に
  *   motor_output_enabled = false にして、飛行中の状態でもピンには0のまま。ON のときはプロペラ・電流制限に注意（docs/step4_comm.md）。
@@ -28,6 +30,8 @@ static uint32_t s_core1_stack[CORE1_STACK_BYTES / sizeof(uint32_t)] __attribute_
 
 int main(void)
 {
+    stdio_init_all();                     /* USB。コア1が起動してすぐ printf するので、コア1より先に */
+
     params_t *prm = params_get_mutable();
     params_set_defaults(prm);
     if (!params_validate(prm)) {
