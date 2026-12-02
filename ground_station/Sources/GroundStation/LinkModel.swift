@@ -10,11 +10,30 @@ final class LinkModel: ObservableObject {
     /// 通信係の通し番号の飛びから数えた、取りこぼした状態の数
     @Published private(set) var missedStatus: UInt64 = 0
     @Published private(set) var helperMessage = "通信係を起動しています…"
+    /// 機体の IP（ルーターで固定したもの）。にせの機体なら 127.0.0.1
+    @Published private(set) var droneHost: String
+
+    private static let droneHostKey = "droneHost"
 
     private var lastReceived: Date?
     private var helperProcess: Process?
     private var ageTimer: Timer?
     private let requestSocket = try? UDPSocket(bindPort: nil)
+
+    init() {
+        droneHost = UserDefaults.standard.string(forKey: Self.droneHostKey) ?? "127.0.0.1"
+    }
+
+    /// 機体の IP を変える。正しい IPv4 表記でなければ false。空文字は「送らない」。
+    @discardableResult
+    func setDroneHost(_ host: String) -> Bool {
+        let trimmed = host.trimmingCharacters(in: .whitespaces)
+        guard trimmed.isEmpty || UDPSocket.isValidIPv4(trimmed) else { return false }
+        droneHost = trimmed
+        UserDefaults.standard.set(trimmed, forKey: Self.droneHostKey)
+        send(.setDroneHost(trimmed))
+        return true
+    }
 
     func start() {
         startReceiver()
@@ -45,6 +64,10 @@ final class LinkModel: ObservableObject {
 
     private func refreshAge() {
         statusAge = lastReceived.map { Date().timeIntervalSince($0) }
+        // 通信係が（起動し直すなどで）別の IP を持っていたら、こちらの設定を送り直す
+        if let s = status, (s.drone.host ?? "") != droneHost {
+            send(.setDroneHost(droneHost))
+        }
     }
 
     private func receive(_ newStatus: LinkStatus) {

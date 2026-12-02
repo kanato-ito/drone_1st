@@ -9,7 +9,7 @@ struct GroundStationApp: App {
         Window("操縦", id: "control") {
             ControlView()
                 .environmentObject(appDelegate.model)
-                .frame(minWidth: 520, minHeight: 460)
+                .frame(minWidth: 860, minHeight: 520)
         }
     }
 }
