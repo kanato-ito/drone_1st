@@ -59,11 +59,15 @@ class BatteryParams:
 
 @dataclass
 class BodyParams:
-    mass_kg: float = 0.050           # HW設計書6章の概算 47〜52g（電池込み）。部品がそろったら実測
-    inertia_kgm2: np.ndarray = field(default_factory=lambda: np.array([5.5e-5, 5.5e-5, 1.0e-4]))
-    # ↑ Ixx, Iyy, Izz の見積もり。モーター＋プロペラ・固定具（6g×4）を軸の位置の点、残り（約26g）を
-    #   62mm角の板とみなした値: Ixx ≈ 4×0.006×0.0424² + 0.026×0.062²/12 ≈ 4.3e-5 + 0.8e-5、電池の厚みで少し足す。
-    #   Izz ≈ Ixx + Iyy（平たい物体）。Crazyflie（27g・対角92mm、Ixx 1.7e-5）を重さと寸法で拡大しても同じくらい
+    mass_kg: float = 0.0595          # 実測（2026-11-27、HW設計書6章）: 電池なし47.5g ＋ 電池12g（Tattu公称、未購入）
+    inertia_kgm2: np.ndarray = field(default_factory=lambda: np.array([5.7e-5, 6.2e-5, 1.16e-4]))
+    # ↑ Ixx, Iyy, Izz（重心まわり、電池込み）。部品ごとの実測の重さと位置から計算した（2026-11-30）:
+    #   基板 15.4g = 外形（62mm角＋アーム＋輪、前の溝・USBの切り欠き・モーターの穴を抜いた約44cm²）に一様
+    #   モーター 5.73g×4 = 軸の位置 (±42.43mm, ±42.43mm) の円柱（半径4.25mm・長さ20mm、中心 z+0.2mm）
+    #   プロペラ 0.43g×4 = 同じ位置の z+15.8mm（長さ65mmの棒）、輪ゴム 0.3g×4 = 同じ位置
+    #   Pico・IMU・部品・はんだ 6.3g = 中央の 51×21mm の板（z+3mm）、電池 12g = 裏面中央の 61×15×7.5mm（長い辺が前後）
+    #   重心の高さは約-0.1mm。前後左右の重心のずれ（1〜3mm）による違いは1%ほどなので入れていない。
+    #   Iyy が Ixx より大きいのは、電池とPicoの長い辺が前後を向いているため。電池なし（47.5g）なら [5.7e-5, 5.8e-5, 1.12e-4]
     motor_pos_m: np.ndarray = field(default_factory=lambda: np.array([
         [-ARM_XY_M, -ARM_XY_M, 0.0],   # M1 右後
         [+ARM_XY_M, -ARM_XY_M, 0.0],   # M2 右前
