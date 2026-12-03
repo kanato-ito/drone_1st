@@ -230,10 +230,12 @@ WDT は `control_loop_init` の最後で始まり、餌やりはコア0だけ。
 ### USB の表示（コア1、1秒に1回）
 
 ```
-[comm 12s] wifi=up ip=192.168.1.50 | rx ctrl=0 watch=60 bad(c/w/o)=0/0/0 | log sent=11200 pkts=1400 drop(nodest/send)=3/0 q_drop=0 dest=192.168.1.20 | tcp idle acc=1 ref=0 cmd=2 rep=2 repdrop=0 bad=0
+[comm 12s] wifi=up ip=192.168.1.50 rssi=-68 | rx ctrl=600 dup=1 old=0 gap=0 dtmax=26ms watch=60 bad(c/w/o)=0/0/0 | log sent=11200 pkts=1400 drop(nodest/send)=3/0 q_drop=0 dest=192.168.1.20 | tcp idle acc=1 ref=0 cmd=2 rep=2 repdrop=0 bad=0
 ```
 
-wifi の状態（down / join / noip / up / fail / nonet(ssid?) / badauth）、IP、受信数（操縦・見ているだけ）、不正数（種類ごと）、送ったログ件数・パケット数、捨てたログ（送り先なし / 送れず）、
+wifi の状態（down / join / noip / up / fail / nonet(ssid?) / badauth）、IP、Pico が受けている電波の強さ（rssi、dBm。読めなければ 0）、受信数（操縦・見ているだけ）、
+操縦パケットの packet_seq の見張り（提案・調査用。動作は変えず数えるだけ）: 同じ番号が2回届いた数（dup）、100 以内で古い番号が後から届いた数（old。より大きく戻ったら送り側の再起動とみなして数えない）、番号の飛びの合計（gap）、その1秒の受信間隔の最大（dtmax）、
+不正数（種類ごと）、送ったログ件数・パケット数、捨てたログ（送り先なし / 送れず）、
 コア0側のキューで捨てた数（q_drop）、ログの送り先、TCP（接続中か、受けた接続・断った接続・積んだコマンド・返信・捨てた返信・不正で閉じた回数）。
 リンクが落ちたら 5 秒おき（IP待ちは 20 秒）で再接続する。
 

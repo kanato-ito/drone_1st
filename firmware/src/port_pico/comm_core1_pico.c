@@ -50,6 +50,7 @@
 #define TCP_KEEP_IDLE_MS       10000u   /* 相手が消えた接続を片付ける: 10秒無通信→2秒おきに3回確認 */
 #define TCP_KEEP_INTVL_MS      2000u
 #define TCP_KEEP_COUNT         3u
+#define CTRL_SEQ_OLD_RANGE     100u     /* 提案（調査用）: packet_seq がこれ以内で戻ったら「順番の入れ替わり」、より大きく戻ったら送り側の再起動とみなす */
 
 typedef struct {
     uint32_t ctrl_rx;          /* 有効な操縦パケット */
@@ -67,9 +68,19 @@ typedef struct {
     uint32_t tcp_replies;
     uint32_t tcp_replies_dropped;
     uint32_t tcp_bad;          /* 不正なフレーム等で接続を閉じた回数 */
+    /* 提案（調査用）: 操縦パケットの packet_seq の見張り。動作は変えず、数えるだけ */
+    uint32_t ctrl_dup;         /* 1つ前と同じ packet_seq（同じパケットが2回届いた） */
+    uint32_t ctrl_old;         /* 1つ前より小さい packet_seq（順番が入れ替わった・送り側の再起動） */
+    uint32_t ctrl_gap;         /* packet_seq の飛びの合計（届かなかった数） */
+    uint32_t ctrl_dt_max_us;   /* 操縦パケットを受け取った間隔の最大（1秒ごとの表示で0に戻す） */
 } comm_stats_t;
 
 static comm_stats_t s_st;
+
+/* packet_seq の見張りの状態 */
+static bool s_ctrl_seen;
+static uint32_t s_ctrl_last_seq;
+static uint32_t s_ctrl_last_us;
 
 /* 送り先（最後に有効な種類1か3を送ってきた相手のIP） */
 static ip_addr_t s_dest;
@@ -169,6 +180,35 @@ static void count_bad_udp(uint8_t kind)
     else s_st.bad_other++;
 }
 
+/* 提案（調査用）: 操縦パケットの packet_seq と受け取った間隔を数える。メールボックスへの書き込みは今までどおり（重複・古いものも書く） */
+static void ctrl_seq_watch(uint32_t seq)
+{
+    const uint32_t now = time_us_32();
+    if (s_ctrl_seen) {
+        const uint32_t dt = now - s_ctrl_last_us;
+        if (dt > s_st.ctrl_dt_max_us) s_st.ctrl_dt_max_us = dt;
+        const uint32_t d = seq - s_ctrl_last_seq;   /* 32bit の巻き戻りも差で扱う */
+        if (d == 0u) {
+            s_st.ctrl_dup++;
+            s_ctrl_last_us = now;
+            return;                                  /* 番号は進めない */
+        }
+        if (d >= 0x80000000u) {
+            if ((uint32_t)(0u - d) <= CTRL_SEQ_OLD_RANGE) {
+                s_st.ctrl_old++;                     /* 少しだけ古い番号 = 順番の入れ替わり。基準の番号は進めない */
+                s_ctrl_last_us = now;
+                return;
+            }
+            /* 大きく戻った = 送り側が起動し直した。数えずに基準を取り直す */
+        } else {
+            s_st.ctrl_gap += d - 1u;
+        }
+    }
+    s_ctrl_seen = true;
+    s_ctrl_last_seq = seq;
+    s_ctrl_last_us = now;
+}
+
 static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_addr_t *addr, u16_t port)
 {
     (void)arg; (void)pcb; (void)port;
@@ -198,6 +238,7 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip
 
     if (in.kind == COMM_KIND_CONTROL) {
         s_st.ctrl_rx++;
+        ctrl_seq_watch(in.control.packet_seq);
         /* コア1の割り込みを止めて書く（mailbox.h の約束。書く途中でコア1の割り込みが入らないように） */
         const uint32_t irq = save_and_disable_interrupts();
         (void)mailbox_write(&in.control);
@@ -411,14 +452,20 @@ static bool net_setup(void)
 static void report(uint32_t sec)
 {
     const int st = wifi_link_status();
-    printf("[comm %us] wifi=%s ip=%s | rx ctrl=%u watch=%u bad(c/w/o)=%u/%u/%u | log sent=%u pkts=%u drop(nodest/send)=%u/%u q_drop=%u dest=%s"
+    int32_t rssi = 0;
+    if (st == CYW43_LINK_UP && cyw43_wifi_get_rssi(&cyw43_state, &rssi) != 0) rssi = 0;   /* 読めなければ 0 */
+    printf("[comm %us] wifi=%s ip=%s rssi=%d | rx ctrl=%u dup=%u old=%u gap=%u dtmax=%ums watch=%u bad(c/w/o)=%u/%u/%u"
+           " | log sent=%u pkts=%u drop(nodest/send)=%u/%u q_drop=%u dest=%s"
            " | tcp %s acc=%u ref=%u cmd=%u rep=%u repdrop=%u bad=%u\n",
-           (unsigned)sec, wifi_status_name(st), st == CYW43_LINK_UP ? wifi_ip_string() : "-",
-           (unsigned)s_st.ctrl_rx, (unsigned)s_st.watch_rx, (unsigned)s_st.bad_ctrl, (unsigned)s_st.bad_watch, (unsigned)s_st.bad_other,
+           (unsigned)sec, wifi_status_name(st), st == CYW43_LINK_UP ? wifi_ip_string() : "-", (int)rssi,
+           (unsigned)s_st.ctrl_rx, (unsigned)s_st.ctrl_dup, (unsigned)s_st.ctrl_old, (unsigned)s_st.ctrl_gap,
+           (unsigned)(s_st.ctrl_dt_max_us / 1000u),
+           (unsigned)s_st.watch_rx, (unsigned)s_st.bad_ctrl, (unsigned)s_st.bad_watch, (unsigned)s_st.bad_other,
            (unsigned)s_st.log_sent, (unsigned)s_st.log_pkts, (unsigned)s_st.log_drop_nodest, (unsigned)s_st.log_drop_send,
            (unsigned)ipc_log_dropped_total(), s_dest_valid ? ip4addr_ntoa(&s_dest) : "-",
            s_client ? "client" : "idle", (unsigned)s_st.tcp_accepted, (unsigned)s_st.tcp_refused, (unsigned)s_st.tcp_cmds,
            (unsigned)s_st.tcp_replies, (unsigned)s_st.tcp_replies_dropped, (unsigned)s_st.tcp_bad);
+    s_st.ctrl_dt_max_us = 0;   /* 間隔の最大は1秒ごと */
 }
 
 void comm_core1_entry(void)
