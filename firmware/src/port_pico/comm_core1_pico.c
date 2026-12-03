@@ -138,9 +138,12 @@ static const char *wifi_status_name(int st)
     }
 }
 
+/* 自分のIPを文字列にする。ip4addr_ntoa は毎回同じ内部の置き場を返すので、同じ printf で dest と並べると
+ * 両方が後の値になる。自分専用の置き場に書く ip4addr_ntoa_r を使う。 */
 static const char *wifi_ip_string(void)
 {
-    return ip4addr_ntoa(netif_ip4_addr(&cyw43_state.netif[CYW43_ITF_STA]));
+    static char buf[IP4ADDR_STRLEN_MAX];
+    return ip4addr_ntoa_r(netif_ip4_addr(&cyw43_state.netif[CYW43_ITF_STA]), buf, (int)sizeof(buf));
 }
 
 static void tcp_client_abort(void);
