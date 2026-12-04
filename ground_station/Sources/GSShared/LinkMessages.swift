@@ -1,6 +1,6 @@
 import Foundation
 
-/// 通信係 → 画面：その周期の状態。50Hz で送る。
+/// 通信係 → 画面：その周期の状態。50Hz で送る（`UIMessage.status` に入れる）。
 public struct LinkStatus: Codable, Sendable, Equatable {
     /// 通信係の中の通し番号（画面が抜けを数える用）
     public var seq: UInt32 = 0
@@ -62,6 +62,92 @@ public enum LinkRequest: Codable, Sendable, Equatable {
     case clearEstop
     /// 機体の IP を設定する（空文字なら送らない）
     case setDroneHost(String)
+    /// 機体のパラメータを読む（空なら全部）
+    case readParams([UInt16])
+    /// 機体のパラメータを変える（まとめて送る。機体は飛行指示待機のときだけ受け付ける）
+    case writeParams([ParamWrite])
+    /// 「機体が再起動して既定値に戻った」の知らせを見た
+    case acknowledgeReboot
+}
+
+/// 通信係 → 画面：送るものの入れ物。操縦の状態は 50Hz、パラメータは変わったときと 0.5 秒ごと。
+public enum UIMessage: Codable, Sendable {
+    case status(LinkStatus)
+    case params(ParamStatus)
+}
+
+public struct ParamWrite: Codable, Sendable, Equatable {
+    public var id: UInt16
+    public var value: Float
+
+    public init(id: UInt16, value: Float) {
+        self.id = id
+        self.value = value
+    }
+}
+
+/// 設定 TCP の様子と、パラメータごとの機体の値（通信係が持つ）。
+public struct ParamStatus: Codable, Sendable, Equatable {
+    public enum Connection: Codable, Sendable, Equatable {
+        /// 機体の IP が未設定
+        case noHost
+        case connecting
+        case connected
+        /// つながらない・切れた（理由）。少し待って試し直す
+        case failed(String)
+    }
+
+    public var connection: Connection = .noHost
+    /// 設定の相手（機体の IP）
+    public var host: String?
+    /// パラメータごとの様子（ID → 様子）。まだ読めていない項目は無い
+    public var entries: [UInt16: ParamEntry] = [:]
+    /// 機体が再起動した（パラメータが既定値に戻った）。画面で「見た」を押すまで立てておく
+    public var droneRebooted = false
+    /// 返事待ちの要求の数
+    public var inFlight = 0
+    /// 送る順番を待っている要求の数
+    public var queued = 0
+
+    public init() {}
+}
+
+public struct ParamEntry: Codable, Sendable, Equatable {
+    /// 機体の今の値（返事で知ったもの）。読めていなければ nil
+    public var value: Float?
+    /// 返事待ち
+    public var pending = false
+    /// 読めなかった理由
+    public var readError: String?
+    /// 最後に送った変更とその結果
+    public var lastWrite: ParamWriteResult?
+
+    public init() {}
+}
+
+public struct ParamWriteResult: Codable, Sendable, Equatable {
+    /// 送った値
+    public var requested: Float
+    /// 機体の返事（ParamWire.Result の番号）。返事が無ければ nil
+    public var resultCode: UInt8?
+    /// 返事が無いときの説明（「送信待ち」「返事がありません」など）
+    public var message: String?
+    /// 通信係が変更を受けるたびに 1 ずつ増やす番号（画面が「自分の送った分の返事か」を見分ける）
+    public var serial: UInt32
+
+    public init(requested: Float, resultCode: UInt8? = nil, message: String? = nil, serial: UInt32) {
+        self.requested = requested
+        self.resultCode = resultCode
+        self.message = message
+        self.serial = serial
+    }
+
+    public var accepted: Bool { resultCode == ParamWire.Result.accepted.rawValue }
+
+    public var text: String {
+        if let code = resultCode { return ParamWire.resultText(code) }
+        return message ?? ""
+    }
 }
 
 public enum LinkCoding {

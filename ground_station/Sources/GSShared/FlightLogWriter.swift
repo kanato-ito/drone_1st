@@ -8,6 +8,10 @@ import Foundation
 ///   - 種類 1：機体へ送ったパケット（操縦・見ているだけ。線の上のバイト列そのまま）
 ///   - 種類 2：機体から受けたログパケット（同上。壊れていたものも残す）
 ///   - 種類 3：出来事（UTF-8 の文。コントローラーの切断など）
+///   - 種類 4：機体へ送った設定 TCP のフレーム（長さ u16 から。パラメータの読み書き）
+///   - 種類 5：機体から受けた設定 TCP の返信フレーム（同上）
+///
+/// 知らない種類は長さを見て読み飛ばせる（種類を足しても版は変えない）。
 ///
 /// 書き込みは専用のキューで行い、ディスクが遅くても 50Hz の周期を止めない。
 public final class FlightLogWriter: @unchecked Sendable {
@@ -15,6 +19,8 @@ public final class FlightLogWriter: @unchecked Sendable {
         case sent = 1
         case received = 2
         case event = 3
+        case tcpSent = 4
+        case tcpReceived = 5
     }
 
     public static let fileHeader: [UInt8] = Array("D1LOG".utf8) + [0, 1, 0]

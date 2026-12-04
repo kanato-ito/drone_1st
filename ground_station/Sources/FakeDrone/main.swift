@@ -6,6 +6,10 @@
 //   飛行 →（ディスアーム）→ 飛行指示待機、（操縦が 500ms 来ない）→ 非常時降下 →（3 秒）→ 非常停止
 //   どこでも非常停止の旗 → 非常停止
 //
+// 設定 TCP（127.0.0.1:47003）も受ける。パラメータは既定値から始まり（起動し直すと既定値に戻る）、
+// 変更は飛行指示待機のときだけ、機体と同じ条件（ParamTable.isValid）で受け付ける。同時につなげるのは1つだけ。
+// デューティの上限（ID 53）はログのデューティに効く。
+//
 // 使い方：.build/debug/FakeDrone [--drop 5]   （--drop はログを捨てる割合 [%]。欠落の数え方の確認用）
 import Foundation
 import GSShared
@@ -40,6 +44,9 @@ final class FakeDrone {
     private var lastControlNanos: UInt64?
     private var prevArm = false
     private var descentStartNanos: UInt64 = 0
+
+    private var params = ParamTable.defaults
+    private var tcpClientActive = false
 
     private var attitude: [Float] = [0, 0, 0]
     private var recordSeq: UInt32 = 0
@@ -78,6 +85,47 @@ final class FakeDrone {
             if data.count == Wire.watchSize { replyHost = host }
         default:
             return
+        }
+    }
+
+    /// 設定の接続を受けてよいか（同時に1つだけ）。queue の上で呼ぶ。
+    func claimTCPClient() -> Bool {
+        if tcpClientActive { return false }
+        tcpClientActive = true
+        return true
+    }
+
+    func releaseTCPClient() {
+        tcpClientActive = false
+    }
+
+    /// 設定 TCP の要求に答える。queue の上で呼ぶ。
+    func answer(_ command: ParamWire.Command) -> ParamWire.Reply {
+        let accepted = ParamWire.Result.accepted.rawValue
+        let rejectedState = ParamWire.Result.rejectedState.rawValue
+        let invalid = ParamWire.Result.rejectedInvalid.rawValue
+        switch command {
+        case .get(let id, let requestID):
+            guard let v = params[id] else { return .init(result: invalid, paramID: id, requestID: requestID, value: 0) }
+            return .init(result: accepted, paramID: id, requestID: requestID, value: v)
+        case .set(let id, let requestID, let value):
+            guard state == .standby else {
+                return .init(result: rejectedState, paramID: id, requestID: requestID, value: params[id] ?? 0)
+            }
+            guard params[id] != nil else { return .init(result: invalid, paramID: id, requestID: requestID, value: 0) }
+            var next = params
+            next[id] = value
+            guard ParamTable.isValid(next) else {
+                print("[FakeDrone] 設定 \(id) = \(value) は条件に合わないので拒否")
+                return .init(result: invalid, paramID: id, requestID: requestID, value: params[id] ?? 0)
+            }
+            params = next
+            print("[FakeDrone] 設定 \(ParamTable.byID[id]?.key ?? "\(id)") = \(value)")
+            return .init(result: accepted, paramID: id, requestID: requestID, value: value)
+        case .other(_, let requestID):
+            // 制御器の切り替え・方策の重みは、方策が入るまで受け付けない（機体と同じ）
+            let result = state == .standby ? invalid : rejectedState
+            return .init(result: result, paramID: 0, requestID: requestID, value: 0)
         }
     }
 
@@ -150,7 +198,7 @@ final class FakeDrone {
             for i in 0..<2 { attitude[i] *= 0.9 }
         }
         let throttle: Float = state == .descent ? 0.3 : (state == .flight ? command.throttle : 0)
-        let duty: Float = spinning ? min(throttle, 1) * 0.6 : 0
+        let duty: Float = spinning ? min(throttle, 1) * (params[53] ?? 0.6) : 0
 
         var records: [LogRecord] = []
         for _ in 0..<recordsPerPacket {
@@ -199,5 +247,57 @@ let receiveThread = Thread {
 }
 receiveThread.start()
 
-print("[FakeDrone] 127.0.0.1:\(Wire.dronePort) で操縦を待っています" + (dropPercent > 0 ? "（ログを \(dropPercent)% 捨てます）" : ""))
+// 設定 TCP（127.0.0.1:47003）。2つ目の接続はすぐ閉じる（機体と同じ）
+let paramListener: TCPListener
+do {
+    paramListener = try TCPListener(port: ParamWire.port)
+} catch {
+    print("[FakeDrone] 設定のポート \(ParamWire.port) を取れません（\(error)）")
+    exit(1)
+}
+
+func serveParams(_ c: TCPConnection) {
+    defer {
+        c.close()
+        drone.queue.sync { drone.releaseTCPClient() }
+        print("[FakeDrone] 設定の接続が切れました")
+    }
+    print("[FakeDrone] 設定の接続を受けました")
+    var rx: [UInt8] = []
+    while true {
+        switch c.receive(timeout: 1) {
+        case .timeout: continue
+        case .closed: return
+        case .data(let d): rx += d
+        }
+        frames: while true {
+            switch ParamWire.parseCommand(rx) {
+            case .needMore:
+                break frames
+            case .bad:
+                print("[FakeDrone] 不正な設定のフレームを受けたので接続を閉じます")
+                return
+            case .frame(let command, let consumed):
+                rx.removeFirst(consumed)
+                let reply = drone.queue.sync { drone.answer(command) }
+                guard c.sendAll(ParamWire.encodeReply(reply)) else { return }
+            }
+        }
+    }
+}
+
+let paramThread = Thread {
+    while true {
+        guard let c = paramListener.accept() else { continue }
+        guard drone.queue.sync(execute: { drone.claimTCPClient() }) else {
+            print("[FakeDrone] 設定の接続がもう1つあるので、新しい接続を閉じます")
+            c.close()
+            continue
+        }
+        Thread { serveParams(c) }.start()
+    }
+}
+paramThread.start()
+
+print("[FakeDrone] 127.0.0.1:\(Wire.dronePort) で操縦を、:\(ParamWire.port) で設定を待っています" + (dropPercent > 0 ? "（ログを \(dropPercent)% 捨てます）" : ""))
 dispatchMain()

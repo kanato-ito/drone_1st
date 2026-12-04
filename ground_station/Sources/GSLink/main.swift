@@ -51,6 +51,17 @@ func note(_ text: String) {
 // 裏に回っていてもコントローラーの入力を受け取る（設計メモ3章、案A）。
 GCController.shouldMonitorBackgroundEvents = true
 
+// 設定係（機体の設定 TCP。自分のスレッドで動く）。知らせは画面へ、送受信は記録へ
+let paramClient = ParamClient(
+    publish: { params in
+        if let data = LinkCoding.encode(UIMessage.params(params)) {
+            statusSocket.send(data, toPort: LinkPorts.uiStatus)
+        }
+    },
+    record: { entry, data in flightLog?.append(entry, data) },
+    note: { note($0) }
+)
+
 /// 状態はすべて `queue` の上だけで読み書きする。
 final class LinkService {
     let queue = DispatchQueue(label: "gslink.control", qos: .userInteractive)
@@ -109,11 +120,13 @@ final class LinkService {
         queue.async {
             let trimmed = host.trimmingCharacters(in: .whitespaces)
             if trimmed.isEmpty {
+                if self.droneHost != nil { note("機体の IP を外しました。送信を止めます") }
                 self.droneHost = nil
-                note("機体の IP を外しました。送信を止めます")
+                paramClient.setHost(nil)
             } else if UDPSocket.isValidIPv4(trimmed) {
                 if self.droneHost != trimmed { note("機体の IP：\(trimmed)") }
                 self.droneHost = trimmed
+                paramClient.setHost(trimmed)
             } else {
                 print("[GSLink] 機体の IP として読めません：\(trimmed)")
             }
@@ -151,6 +164,7 @@ final class LinkService {
                 } else {
                     // 番号が戻った＝機体が再起動した。数え直す
                     note("ログの通し番号が戻りました（\(last) → \(rec.seq)）。機体が再起動したようです")
+                    paramClient.droneRebooted()
                 }
             }
             lastRecordSeq = rec.seq
@@ -213,7 +227,7 @@ final class LinkService {
         status.maxTickLateMs = maxLateMs
         status.logFile = flightLog?.url.path
 
-        if let data = LinkCoding.encode(status) {
+        if let data = LinkCoding.encode(UIMessage.status(status)) {
             statusSocket.send(data, toPort: LinkPorts.uiStatus)
         }
     }
@@ -259,6 +273,7 @@ final class LinkService {
 
 let service = LinkService()
 service.start()
+paramClient.start()
 
 // 画面からの指示を待つ（専用スレッド。受信で止まっても 50Hz の周期には影響しない）
 let requestThread = Thread {
@@ -275,6 +290,13 @@ let requestThread = Thread {
             service.clearEstop()
         case .setDroneHost(let host):
             service.setDroneHost(host)
+        case .readParams(let ids):
+            paramClient.read(ids)
+        case .writeParams(let writes):
+            note("画面からパラメータの変更 \(writes.count) 件")
+            paramClient.write(writes)
+        case .acknowledgeReboot:
+            paramClient.acknowledgeReboot()
         }
     }
 }
