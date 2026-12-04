@@ -29,7 +29,9 @@ extern const test_t g_tests_fsm[];       extern const int g_tests_fsm_n;
 extern const test_t g_tests_guard[];     extern const int g_tests_guard_n;
 extern const test_t g_tests_descent[];   extern const int g_tests_descent_n;
 extern const test_t g_tests_ipc[];       extern const int g_tests_ipc_n;
+extern const test_t g_tests_ring[];      extern const int g_tests_ring_n;
 extern const test_t g_tests_loop[];      extern const int g_tests_loop_n;
 extern const test_t g_tests_gyro[];      extern const int g_tests_gyro_n;
+extern const test_t g_tests_comm[];      extern const int g_tests_comm_n;
 
 #endif /* TEST_COMMON_H */

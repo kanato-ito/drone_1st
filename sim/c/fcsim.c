@@ -44,7 +44,7 @@ int32_t fcsim_init(float batt_v)
     fcsim_set_batt_voltage(batt_v);
 
     /* コア1を起動する前の ipc の初期化（実機では main がする）。メールボックスは未受信（seq 0）に戻す */
-    ipc_flags_init(ipc_flags());
+    ipc_init();   /* 旗とキュー3本（ログ・コマンド・返信）を空に */
     mailbox_test_force_seq(0u);
     s_packet_seq = 0;
 

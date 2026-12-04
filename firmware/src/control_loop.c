@@ -2,13 +2,14 @@
  * @file control_loop.c
  * @brief コア0の制御ループ本体（control_loop.h）。純粋C11。SDKには触れず、ポートのヘッダ越しにだけ呼ぶ。
  *
- * 1周期の順序（docs/architecture.md「1周期の流れ」。ステップ④で入る部分は TODO(④)）:
+ * 1周期の順序（docs/architecture.md「1周期の流れ」）:
  *   timing開始 → imu_read_fifo → imu_config_check_next（設定レジスタを1本、提案）→ imu_mount_apply
- *   → ジャイロLPF（角速度ループ用。姿勢には生の値、提案）→ 姿勢 → 電池(数周期に1回) → mailbox / ipc_flags
+ *   → ジャイロLPF（角速度ループ用。姿勢には生の値、提案）→ 姿勢 → コマンド処理（提案: IMUの直後）
+ *   → 電池(数周期に1回) → mailbox / ipc_flags
  *   → （降下中なら着地判定）→ （IMU設定の不一致があり、モーター停止中なら imu_config_rewrite、提案）
  *   → 状態機械 → 制御器の選択と実行（PIDは常に影として。入力の角速度はLPF後） → 見張り役
  *   → thrust_model + mixer → motor_pwm_set / motor_pwm_stop → timing終了 → ログ組み立て
- *   → TODO(④) ログをキューへ → fc_wdt_feed → INT1ピンの確認
+ *   → ログをキューへ（ipc_log_push。待たない。params.comm.log_every_n 周期に1件） → fc_wdt_feed → INT1ピンの確認
  */
 #include <math.h>
 #include <string.h>
@@ -40,7 +41,7 @@ static bool policy_available(const control_loop_t *c)
 
 /* ---------------------------------------------------------------- 初期化 */
 
-void control_loop_init(control_loop_t *c, const params_t *params)
+void control_loop_init(control_loop_t *c, params_t *params)
 {
     /* 最初に必ずモーターを0にする（以降どの経路でもPWMは非常停止側に倒れる） */
     motor_pwm_init();
@@ -158,6 +159,91 @@ static void build_log(control_loop_t *c, const attitude_state_t *as)
     for (int i = 0; i < FC_NUM_MOTORS; i++) r->duty[i] = c->duty[i];
 }
 
+/* ---------------------------------------------------------------- コマンド処理 */
+
+/** 返信を積む（満杯なら捨てる。ipc_reply_push の方針）。 */
+static void reply(uint32_t request_id, cmd_result_t result)
+{
+    cmd_reply_t r;
+    memset(&r, 0, sizeof(r));
+    r.request_id = request_id;
+    r.result = (uint8_t)result;
+    (void)ipc_reply_push(&r);
+}
+
+/**
+ * SET_PARAM / GET_PARAM の返信。param_id と「処理後の今の値」を入れる（拒否でも今の値。未知IDは value 0）。
+ * 同じ周期の値の一貫性のため、読むのもコア0のここで行う。
+ */
+static void reply_param(const control_loop_t *c, uint32_t request_id, cmd_result_t result, uint16_t param_id)
+{
+    cmd_reply_t r;
+    memset(&r, 0, sizeof(r));
+    r.request_id = request_id;
+    r.result = (uint8_t)result;
+    r.param_id = param_id;
+    float v = 0.0f;
+    r.value = params_get_by_id(c->params, param_id, &v) ? v : 0.0f;
+    (void)ipc_reply_push(&r);
+}
+
+/**
+ * コマンドを1周期に最大 IPC_CMD_MAX_PER_CYCLE 件処理して、1件ごとに返信する（request_id はそのまま返す）。
+ * 変更系（SET_PARAM / POLICY_*）は飛行指示待機のときだけ受け付ける（それ以外は REJECTED_STATE）。
+ * 残りは次の周期に回す（周期を伸ばさないため）。
+ */
+static void process_commands(control_loop_t *c)
+{
+    cmd_msg_t m;
+    for (uint32_t n = 0; n < IPC_CMD_MAX_PER_CYCLE; n++) {
+        if (!ipc_cmd_pop(&m)) break;
+        cmd_result_t res = CMD_RESULT_REJECTED_INVALID;   /* 未知の type もこれ */
+        switch ((cmd_type_t)m.type) {
+        case CMD_SET_PARAM:
+            if (!control_loop_params_change_allowed(c)) {
+                res = CMD_RESULT_REJECTED_STATE;
+            } else {
+                /* params_set_by_id は変更後の写しを params_validate で検査し、通ったときだけ反映する
+                 * （失敗なら元の値のまま）。params を書き換えるのはここだけ（コア0） */
+                res = params_set_by_id(c->params, m.param_id, m.u.value)
+                          ? CMD_RESULT_ACCEPTED : CMD_RESULT_REJECTED_INVALID;
+            }
+            reply_param(c, m.request_id, res, m.param_id);
+            continue;
+        case CMD_GET_PARAM: {
+            /* 読むだけなので状態に関係なく受け付ける。未知IDは REJECTED_INVALID（value 0） */
+            float v;
+            res = params_get_by_id(c->params, m.param_id, &v) ? CMD_RESULT_ACCEPTED : CMD_RESULT_REJECTED_INVALID;
+            reply_param(c, m.request_id, res, m.param_id);
+            continue;
+        }
+        case CMD_SELECT_CONTROLLER:
+            if (!control_loop_params_change_allowed(c)) {
+                res = CMD_RESULT_REJECTED_STATE;
+            } else if (m.u.controller_id != (uint32_t)CONTROLLER_PID &&
+                       m.u.controller_id != (uint32_t)CONTROLLER_POLICY) {
+                res = CMD_RESULT_REJECTED_INVALID;
+            } else {
+                res = control_loop_select_controller(c, (controller_id_t)m.u.controller_id)
+                          ? CMD_RESULT_ACCEPTED : CMD_RESULT_REJECTED_STATE;
+            }
+            break;
+        case CMD_POLICY_CHUNK:
+        case CMD_POLICY_COMMIT:
+            /* TODO: 方策の実装（controller_policy.c）が入ったら、受け付けた場合に
+             *       policy_stage_chunk(&c->policy, offset_floats, data, count) /
+             *       policy_commit(&c->policy, crc32, activation) を呼び、成否を ACCEPTED / REJECTED_INVALID にする。
+             *       今は実装が無いので、状態の確認だけして受け付けない。 */
+            res = control_loop_params_change_allowed(c) ? CMD_RESULT_REJECTED_INVALID : CMD_RESULT_REJECTED_STATE;
+            break;
+        case CMD_NONE:
+        default:
+            break;
+        }
+        reply(m.request_id, res);
+    }
+}
+
 /* ---------------------------------------------------------------- 1周期 */
 
 bool control_loop_run_once(control_loop_t *c, const imu_int1_event_t *ev)
@@ -177,10 +263,6 @@ bool control_loop_run_once(control_loop_t *c, const imu_int1_event_t *ev)
     }
     cycle_timing_begin(&c->timing, ts, delta);
     c->imu_stalled = (ev == NULL);
-
-    /* ---- TODO(④): ipc_cmd_pop() ×最大 IPC_CMD_MAX_PER_CYCLE → params_set_by_id / policy_stage_chunk /
-     *      control_loop_select_controller → ipc_reply_push()。変更系は control_loop_params_change_allowed() が
-     *      true（STANDBY）のときだけ受け付ける。 ---- */
 
     /* ---- IMU（時刻が大事なので最初に読む） ---- */
     c->batch.count = 0;
@@ -234,6 +316,12 @@ bool control_loop_run_once(control_loop_t *c, const imu_int1_event_t *ev)
     } else if (have_samples) {
         c->no_sample_count = 0;
     }
+
+    /* ---- コマンド処理（コア1→0のキュー。1周期に最大 IPC_CMD_MAX_PER_CYCLE 件） ----
+     * architecture.md 3章の表では #2（IMUの前）だが、IMUの読み出しを INT1 から最短で始めたい
+     * （読む時刻が姿勢の精度に効く）ので、IMU読み出し・姿勢更新の直後に置く。
+     * 変更系は状態機械（flight_fsm_step）の前に済ませるので、この周期の判断には新しい値が効く。 */
+    process_commands(c);
 
     /* ---- 電池（数周期に1回） ---- */
     if ((c->timing.cycle_index % FC_LOOP_BATT_EVERY_N) == 0u) {
@@ -436,7 +524,14 @@ bool control_loop_run_once(control_loop_t *c, const imu_int1_event_t *ev)
     if (c->timing.proc_us > LOOP_BUDGET_US) c->stats.over_budget++;
 
     build_log(c, as);
-    /* TODO(④): ipc_log_push(&c->log);（満杯なら捨てて数える。待たない） */
+    /* 非常停止中・IMU途絶の周期（ev==NULL）でもここまで来るので、ログは積まれ続ける。
+     * 満杯なら捨てて数える（待たない）。seq と dropped_total は ipc_log_push が付ける */
+    /* 間引き: 周期番号が log_every_n の倍数の周期だけ積む（既定1は毎周期）。seq は積んだ／捨てた記録にだけ進む */
+    {
+        uint32_t every = p->comm.log_every_n;
+        if (every < 1u) every = 1u;   /* 0 は params_validate が弾くが、割り算の保険 */
+        if ((c->timing.cycle_index % every) == 0u) (void)ipc_log_push(&c->log);
+    }
 
     fc_wdt_feed();   /* 非常停止中も毎周期。止まったら再起動して非常停止に入る */
     c->stats.wdt_feeds++;

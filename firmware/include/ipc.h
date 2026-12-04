@@ -9,7 +9,8 @@
  * | 返信(受付/拒否, 提案)  | 0→1  | spsc_ring（満杯: 捨てる）|
  * | 飛行ログ               | 0→1  | spsc_ring（満杯: 新しいほうを捨て数える）|
  *
- * 実体は ipc.c の静的領域。コア1を起動する前にコア0で ipc_init() を呼ぶ。
+ * 実体は ipc.c の静的領域（キュー3本）と ipc_flags.c（旗）。コア1を起動する前にコア0で ipc_init() を呼ぶ。
+ * ipc_init() を呼ばないうちは、キューの push / pop は何もせず false を返す。
  */
 #ifndef IPC_H
 #define IPC_H
@@ -34,7 +35,7 @@ extern "C" {
 /** 1周期に処理するコマンドの上限（提案。周期を伸ばさないため） */
 #define IPC_CMD_MAX_PER_CYCLE      4
 
-/** 旗とキューを初期化。コア0、コア1起動前に1回。 */
+/** 旗とキューを初期化（通し番号・捨てた数も0に戻る）。コア0、コア1起動前に1回。試験では何度呼んでもよい。 */
 void ipc_init(void);
 
 /** 旗の実体。コア1は ipc_flags_request_*、コア0は *_requested / *_pending / disarm_acknowledge。 */
@@ -49,6 +50,12 @@ bool ipc_log_push(log_record_t *rec);
 
 /** ログを1件取り出す。コア1、送信ループで空になるまで。 */
 bool ipc_log_pop(log_record_t *rec);
+
+/** これまでに捨てたログの数（監視・試験用）。ipc_init で0に戻る。どちらのコアからでも読める。 */
+uint32_t ipc_log_dropped_total(void);
+
+/** 次のログに付く通し番号（監視・試験用）。ipc_init で0に戻る。どちらのコアからでも読める。 */
+uint32_t ipc_log_next_seq(void);
 
 /**
  * コマンドを積む。満杯なら空くまで待つ（メモ4章）が、timeout_us で諦めて false を返す。

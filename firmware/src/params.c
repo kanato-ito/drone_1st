@@ -5,6 +5,7 @@
  * 試験台・実機で決める値ばかり。数値を変えるときはここだけ直す。SDK非依存。
  */
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 #include "params.h"
 #include "mixer.h"
@@ -105,6 +106,9 @@ void params_set_defaults(params_t *p)
 
     /* ジャイロのローパス: 2次 80Hz（HW設計書・開発計画書。2026-11-22 オーナー決定） */
     p->gyro_filter.cutoff_hz = 80.0f;
+
+    /* ログの間引き（2026-11-30 オーナー承認）: 既定は毎周期。帯域が足りなければ増やす */
+    p->comm.log_every_n = 1;
 }
 
 static bool gains_ok(const pid_gains_t *g)
@@ -153,23 +157,127 @@ bool params_validate(const params_t *p)
     if (!(isfinite(ds->thrust_ratio) && ds->thrust_ratio > 0.0f && ds->thrust_ratio <= 1.0f)) return false;
     if (!(ds->max_time_ms > 0) || !ok_nonneg(ds->shock_g) || !ok_nonneg(ds->quiet_rate_rps) ||
         !ok_nonneg(ds->quiet_accel_tol_g)) return false;
+    /* ADC基準が0以下だと電池電圧の換算が壊れる（TCPから変えられるようになったので検査する） */
+    if (!(isfinite(b->adc_vref_v) && b->adc_vref_v > 0.0f)) return false;
+    if (!(p->comm.log_every_n >= 1u && p->comm.log_every_n <= PARAM_LOG_EVERY_N_MAX)) return false;
+    return true;
+}
+
+/* ---------------------------------------------------------------- ID指定の読み書き
+ * IDの表は params.h の param_id_t と docs/step4_comm.md。PIDは式で、ほかは表で場所（params_t 内のバイト位置）を引く。
+ * 整数の項目も float で受け渡す。 */
+
+typedef enum { PT_F32 = 0, PT_U32, PT_U16 } ptype_t;
+
+typedef struct { uint16_t id; uint8_t type; uint16_t offset; } pslot_t;
+
+#define SF(id, field) { (id), PT_F32, (uint16_t)offsetof(params_t, field) }
+#define SU(id, field) { (id), PT_U32, (uint16_t)offsetof(params_t, field) }
+#define SH(id, field) { (id), PT_U16, (uint16_t)offsetof(params_t, field) }
+
+static const pslot_t k_slots[] = {
+    SF(PARAM_ID_PID_I_ENABLE_THRUST_G, pid.i_enable_thrust_g),
+    SF(PARAM_ID_ATT_TAU_S, attitude.tau_s),
+    SF(PARAM_ID_ATT_STILL_GYRO_STD_RPS, attitude.still_gyro_std_rps),
+    SF(PARAM_ID_ATT_STILL_GYRO_ABS_MAX_RPS, attitude.still_gyro_abs_max_rps),
+    SF(PARAM_ID_ATT_STILL_ACCEL_TOL_G, attitude.still_accel_tol_g),
+    SU(PARAM_ID_ATT_STILL_HOLD_MS, attitude.still_hold_ms),
+    SF(PARAM_ID_ATT_STILL_WINDOW_S, attitude.still_window_s),
+    SF(PARAM_ID_ATT_BIAS_TAU_S, attitude.bias_tau_s),
+    SF(PARAM_ID_AF_THRUST_K_G_PER_VDUTY, airframe.thrust_k_g_per_vduty),
+    SF(PARAM_ID_AF_VOLTAGE_MIN_CALC_V, airframe.voltage_min_calc_v),
+    SF(PARAM_ID_AF_THROTTLE_FULL_THRUST_G, airframe.throttle_full_thrust_g),
+    SF(PARAM_ID_AF_DUTY_MAX, airframe.duty_max),
+    SF(PARAM_ID_TILT_TAKEOVER_RAD, guard.tilt_takeover_rad),
+    SF(PARAM_ID_TILT_ESTOP_RAD, safety.tilt_estop_rad),
+    SU(PARAM_ID_COMM_TIMEOUT_MS, safety.comm_timeout_ms),
+    SU(PARAM_ID_SAFETY_IMU_TIMEOUT_US, safety.imu_timeout_us),
+    SU(PARAM_ID_SAFETY_WDT_TIMEOUT_MS, safety.wdt_timeout_ms),
+    SF(PARAM_ID_SAFETY_ARM_LEVEL_TOL_RAD, safety.arm_level_tol_rad),
+    SF(PARAM_ID_SAFETY_ARM_THROTTLE_TOL, safety.arm_throttle_tol),
+    SF(PARAM_ID_SAFETY_IDLE_THROTTLE, safety.idle_throttle),
+    SF(PARAM_ID_GUARD_RATE_TAKEOVER_RPS, guard.rate_takeover_rps),
+    SF(PARAM_ID_GUARD_POLICY_SAT_RATIO, guard.policy_sat_ratio),
+    SH(PARAM_ID_GUARD_POLICY_SAT_CYCLES, guard.policy_sat_cycles),
+    SU(PARAM_ID_GUARD_POLICY_BUDGET_US, guard.policy_budget_us),
+    SF(PARAM_ID_BATT_V_LOW, battery.v_low),
+    SF(PARAM_ID_BATT_ADC_DIVIDER_RATIO, battery.adc_divider_ratio),
+    SF(PARAM_ID_BATT_LPF_TAU_S, battery.lpf_tau_s),
+    SF(PARAM_ID_BATT_ADC_VREF_V, battery.adc_vref_v),
+    SF(PARAM_ID_BATT_V_MAX, battery.v_max),
+    SF(PARAM_ID_BATT_V_MIN, battery.v_min),
+    SU(PARAM_ID_BATT_LOW_HOLD_MS, battery.low_hold_ms),
+    SF(PARAM_ID_DESCENT_THRUST_RATIO, descent.thrust_ratio),
+    SU(PARAM_ID_DESCENT_MAX_TIME_MS, descent.max_time_ms),
+    SF(PARAM_ID_DESCENT_SHOCK_G, descent.shock_g),
+    SF(PARAM_ID_DESCENT_QUIET_RATE_RPS, descent.quiet_rate_rps),
+    SF(PARAM_ID_DESCENT_QUIET_ACCEL_TOL_G, descent.quiet_accel_tol_g),
+    SU(PARAM_ID_DESCENT_QUIET_HOLD_MS, descent.quiet_hold_ms),
+    SF(PARAM_ID_GYRO_FILTER_CUTOFF_HZ, gyro_filter.cutoff_hz),
+    SU(PARAM_ID_LOG_EVERY_N, comm.log_every_n),
+};
+
+/** pid_gains_t の6項目の位置（kp, ki, kd, i_limit, out_limit, d_lpf_hz の順） */
+static const size_t k_gain_off[6] = {
+    offsetof(pid_gains_t, kp), offsetof(pid_gains_t, ki), offsetof(pid_gains_t, kd),
+    offsetof(pid_gains_t, i_limit), offsetof(pid_gains_t, out_limit), offsetof(pid_gains_t, d_lpf_hz),
+};
+
+/** IDから場所と型を引く。未知IDは false。 */
+static bool find_slot(uint16_t id, size_t *off, ptype_t *type)
+{
+    if ((id >= PARAM_ID_PID_ANGLE_KP_ROLL && id < PARAM_ID_PID_ANGLE_KP_ROLL + 18) ||
+        (id >= PARAM_ID_PID_RATE_KP_ROLL && id < PARAM_ID_PID_RATE_KP_ROLL + 18)) {
+        const bool rate = (id >= PARAM_ID_PID_RATE_KP_ROLL);
+        const unsigned k = (unsigned)(id - (rate ? PARAM_ID_PID_RATE_KP_ROLL : PARAM_ID_PID_ANGLE_KP_ROLL));
+        const size_t base = rate ? offsetof(params_t, pid.rate) : offsetof(params_t, pid.angle);
+        *off = base + (size_t)(k / 6u) * sizeof(pid_gains_t) + k_gain_off[k % 6u];
+        *type = PT_F32;
+        return true;
+    }
+    for (size_t i = 0; i < sizeof(k_slots) / sizeof(k_slots[0]); i++) {
+        if (k_slots[i].id == id) { *off = k_slots[i].offset; *type = (ptype_t)k_slots[i].type; return true; }
+    }
+    return false;
+}
+
+bool params_get_by_id(const params_t *p, uint16_t id, float *out)
+{
+    size_t off; ptype_t t;
+    if (!find_slot(id, &off, &t)) return false;
+    const unsigned char *src = (const unsigned char *)p + off;
+    switch (t) {
+    case PT_F32: { float v; memcpy(&v, src, sizeof(v)); *out = v; break; }
+    case PT_U32: { uint32_t v; memcpy(&v, src, sizeof(v)); *out = (float)v; break; }
+    case PT_U16: { uint16_t v; memcpy(&v, src, sizeof(v)); *out = (float)v; break; }
+    }
     return true;
 }
 
 bool params_set_by_id(params_t *p, uint16_t id, float value)
 {
     if (!isfinite(value)) return false;
+    size_t off; ptype_t t;
+    if (!find_slot(id, &off, &t)) return false;
     params_t tmp = *p;
-    switch (id) {
-    case PARAM_ID_PID_ANGLE_KP_ROLL: tmp.pid.angle[0].kp = value; break;
-    case PARAM_ID_PID_RATE_KP_ROLL:  tmp.pid.rate[0].kp = value; break;
-    case PARAM_ID_TILT_TAKEOVER_RAD: tmp.guard.tilt_takeover_rad = value; break;
-    case PARAM_ID_TILT_ESTOP_RAD:    tmp.safety.tilt_estop_rad = value; break;
-    case PARAM_ID_COMM_TIMEOUT_MS:
-        if (value < 0.0f) return false;
-        tmp.safety.comm_timeout_ms = (uint32_t)value; break;
-    case PARAM_ID_BATT_V_LOW:        tmp.battery.v_low = value; break;
-    default: return false;
+    unsigned char *dst = (unsigned char *)&tmp + off;
+    switch (t) {
+    case PT_F32:
+        memcpy(dst, &value, sizeof(value));
+        break;
+    case PT_U32: {
+        /* 整数の項目: 整数で、0以上、uint32 に収まる値だけ（4294967296 = 2^32 は含まない） */
+        if (!(value >= 0.0f && value < 4294967296.0f && value == floorf(value))) return false;
+        uint32_t v = (uint32_t)value;
+        memcpy(dst, &v, sizeof(v));
+        break;
+    }
+    case PT_U16: {
+        if (!(value >= 0.0f && value <= 65535.0f && value == floorf(value))) return false;
+        uint16_t v = (uint16_t)value;
+        memcpy(dst, &v, sizeof(v));
+        break;
+    }
     }
     if (!params_validate(&tmp)) return false;
     *p = tmp;

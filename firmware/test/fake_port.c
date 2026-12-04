@@ -19,7 +19,8 @@ int      fake_batt_init_calls;
 void batt_adc_init(void) { fake_batt_init_calls++; }
 uint16_t batt_adc_read_raw(void) { return fake_batt_raw; }
 
-uint64_t fc_clock_now_us64(void) { return fake_now_us; }
+uint32_t fake_clock_tick_us;
+uint64_t fc_clock_now_us64(void) { fake_now_us += fake_clock_tick_us; return fake_now_us; }
 uint32_t fc_clock_now_us32(void) { return fake_now_us; }
 
 /* ---- WDT ---- */
@@ -125,6 +126,7 @@ void fake_port_reset(void)
 {
     fake_batt_raw = 2358;               /* 3.8V（分圧比2.0, 3.3V基準） */
     fake_now_us = 1000000u;
+    fake_clock_tick_us = 0;
     fake_batt_init_calls = 0;
     fake_wdt_start_calls = 0; fake_wdt_timeout_ms = 0; fake_wdt_feeds = 0; fake_wdt_reboot = false;
     fake_pwm_init_calls = fake_pwm_set_calls = fake_pwm_stop_calls = 0;

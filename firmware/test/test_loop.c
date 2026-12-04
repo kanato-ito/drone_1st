@@ -21,7 +21,7 @@ static void fake_ipc_reset(void)
     memset(&z, 0, sizeof(z));
     mailbox_write(&z);
     mailbox_test_force_seq(0);
-    ipc_flags_init(ipc_flags());
+    ipc_init();   /* 旗とキュー3本を空に（通し番号も0） */
 }
 
 static control_loop_t L;
@@ -1070,6 +1070,249 @@ static void test_loop_gyro_lpf_input(void)
     end_checks();
 }
 
+
+/* ---- コマンド処理（ステップ④） ---- */
+
+static void send_cmd(cmd_type_t type, uint32_t id, uint16_t param_id, float value)
+{
+    cmd_msg_t m;
+    memset(&m, 0, sizeof(m));
+    m.type = (uint8_t)type;
+    m.request_id = id;
+    m.param_id = param_id;
+    if (type == CMD_SELECT_CONTROLLER) m.u.controller_id = (uint32_t)value;
+    else m.u.value = value;
+    CHECK(ipc_cmd_push_wait(&m, 0));
+}
+
+/** 返信を1件取り出して request_id と結果を調べる。 */
+static bool expect_reply(uint32_t id, cmd_result_t res)
+{
+    cmd_reply_t r;
+    return ipc_reply_pop(&r) && r.request_id == id && r.result == (uint8_t)res;
+}
+
+static void test_loop_cmd_set_param(void)
+{
+    to_standby();
+    CHECK(L.fsm.state == FS_STANDBY);
+    const float before = LP.guard.tilt_takeover_rad;
+    send_cmd(CMD_SET_PARAM, 1001, PARAM_ID_TILT_TAKEOVER_RAD, 0.4f);
+    cycle();
+    CHECK(expect_reply(1001, CMD_RESULT_ACCEPTED));          /* request_id がそのまま返る */
+    CHECK(LP.guard.tilt_takeover_rad == 0.4f && before != 0.4f);
+    CHECK(L.params->guard.tilt_takeover_rad == 0.4f);
+
+    /* 不正値（takeover が estop 以上、NaN、未知ID）は REJECTED_INVALID で、値は元のまま */
+    send_cmd(CMD_SET_PARAM, 1002, PARAM_ID_TILT_TAKEOVER_RAD, 2.0f);
+    send_cmd(CMD_SET_PARAM, 1003, PARAM_ID_TILT_TAKEOVER_RAD, NAN);
+    send_cmd(CMD_SET_PARAM, 1004, 9999, 1.0f);
+    cycle();
+    CHECK(expect_reply(1002, CMD_RESULT_REJECTED_INVALID));
+    CHECK(expect_reply(1003, CMD_RESULT_REJECTED_INVALID));
+    CHECK(expect_reply(1004, CMD_RESULT_REJECTED_INVALID));
+    CHECK(LP.guard.tilt_takeover_rad == 0.4f);
+    CHECK(params_validate(&LP));
+    cmd_reply_t rr;
+    CHECK(!ipc_reply_pop(&rr));
+    end_checks();
+}
+
+static void test_loop_cmd_rejected_in_flight(void)
+{
+    to_flight(0.3f);
+    CHECK(L.fsm.state == FS_FLIGHT);
+    const float before = LP.guard.tilt_takeover_rad;
+    const controller_id_t sel = L.selected_controller;
+    send_cmd(CMD_SET_PARAM, 2001, PARAM_ID_TILT_TAKEOVER_RAD, 0.4f);
+    send_cmd(CMD_SELECT_CONTROLLER, 2002, 0, (float)CONTROLLER_POLICY);
+    send_cmd(CMD_POLICY_CHUNK, 2003, 0, 0.0f);
+    send_cmd(CMD_POLICY_COMMIT, 2004, 0, 0.0f);
+    cycle();
+    CHECK(expect_reply(2001, CMD_RESULT_REJECTED_STATE));
+    CHECK(expect_reply(2002, CMD_RESULT_REJECTED_STATE));
+    CHECK(expect_reply(2003, CMD_RESULT_REJECTED_STATE));
+    CHECK(expect_reply(2004, CMD_RESULT_REJECTED_STATE));
+    CHECK(LP.guard.tilt_takeover_rad == before);             /* 飛行中は値が変わらない */
+    CHECK(L.selected_controller == sel);
+    CHECK(L.fsm.state == FS_FLIGHT);
+    end_checks();
+}
+
+static void test_loop_cmd_select_policy_unknown(void)
+{
+    to_standby();
+    send_cmd(CMD_SELECT_CONTROLLER, 3001, 0, (float)CONTROLLER_POLICY);
+    cycle();
+    CHECK(expect_reply(3001, CMD_RESULT_ACCEPTED));
+    CHECK(L.selected_controller == CONTROLLER_POLICY);
+    send_cmd(CMD_SELECT_CONTROLLER, 3002, 0, (float)CONTROLLER_PID);
+    send_cmd(CMD_SELECT_CONTROLLER, 3003, 0, 7.0f);          /* 不正なid */
+    cycle();
+    CHECK(expect_reply(3002, CMD_RESULT_ACCEPTED));
+    CHECK(expect_reply(3003, CMD_RESULT_REJECTED_INVALID));
+    CHECK(L.selected_controller == CONTROLLER_PID);
+
+    /* 方策の実装がまだ無いので、待機でも断る（REJECTED_INVALID）。未知の type と CMD_NONE も同じ */
+    send_cmd(CMD_POLICY_CHUNK, 3004, 0, 0.0f);
+    send_cmd(CMD_POLICY_COMMIT, 3005, 0, 0.0f);
+    send_cmd((cmd_type_t)99, 3006, 0, 0.0f);
+    send_cmd(CMD_NONE, 3007, 0, 0.0f);
+    cycle();
+    CHECK(expect_reply(3004, CMD_RESULT_REJECTED_INVALID));
+    CHECK(expect_reply(3005, CMD_RESULT_REJECTED_INVALID));
+    CHECK(expect_reply(3006, CMD_RESULT_REJECTED_INVALID));
+    CHECK(expect_reply(3007, CMD_RESULT_REJECTED_INVALID));
+    end_checks();
+}
+
+static void test_loop_cmd_max_per_cycle(void)
+{
+    to_standby();
+    const uint32_t total = IPC_CMD_MAX_PER_CYCLE + 2u;
+    for (uint32_t i = 0; i < total; i++) send_cmd(CMD_SET_PARAM, 4000u + i, PARAM_ID_TILT_TAKEOVER_RAD, 0.3f + 0.01f * (float)i);
+    cycle();
+    for (uint32_t i = 0; i < IPC_CMD_MAX_PER_CYCLE; i++) CHECK(expect_reply(4000u + i, CMD_RESULT_ACCEPTED));
+    cmd_reply_t rr;
+    CHECK(!ipc_reply_pop(&rr));                              /* 1周期に処理するのは上限まで */
+    CHECK_NEAR(LP.guard.tilt_takeover_rad, 0.3f + 0.01f * (float)(IPC_CMD_MAX_PER_CYCLE - 1u), 1e-6f);
+    cycle();                                                 /* 残りは次の周期 */
+    for (uint32_t i = IPC_CMD_MAX_PER_CYCLE; i < total; i++) CHECK(expect_reply(4000u + i, CMD_RESULT_ACCEPTED));
+    CHECK(!ipc_reply_pop(&rr));
+    CHECK_NEAR(LP.guard.tilt_takeover_rad, 0.3f + 0.01f * (float)(total - 1u), 1e-6f);
+    end_checks();
+}
+
+/** 返信を1件取り出して、request_id・結果・param_id・value を調べる（SET_PARAM / GET_PARAM 用）。 */
+static bool expect_param_reply(uint32_t id, cmd_result_t res, uint16_t param_id, float value)
+{
+    cmd_reply_t r;
+    return ipc_reply_pop(&r) && r.request_id == id && r.result == (uint8_t)res && r.param_id == param_id && r.value == value;
+}
+
+static void test_loop_cmd_get_param(void)
+{
+    to_standby();
+    /* GET_PARAM: 今の値を返す。未知IDは REJECTED_INVALID・value 0 */
+    send_cmd(CMD_GET_PARAM, 5001, PARAM_ID_PID_RATE_KP_ROLL, 0.0f);
+    send_cmd(CMD_GET_PARAM, 5002, PARAM_ID_COMM_TIMEOUT_MS, 0.0f);
+    send_cmd(CMD_GET_PARAM, 5003, 9999, 0.0f);
+    cycle();
+    CHECK(expect_param_reply(5001, CMD_RESULT_ACCEPTED, PARAM_ID_PID_RATE_KP_ROLL, LP.pid.rate[0].kp));
+    CHECK(expect_param_reply(5002, CMD_RESULT_ACCEPTED, PARAM_ID_COMM_TIMEOUT_MS, (float)LP.safety.comm_timeout_ms));
+    CHECK(expect_param_reply(5003, CMD_RESULT_REJECTED_INVALID, 9999, 0.0f));
+
+    /* SET_PARAM の返信にも param_id と処理後の値が入る（受け付けたら新しい値、拒否なら今の値） */
+    const float old = LP.guard.tilt_takeover_rad;
+    send_cmd(CMD_SET_PARAM, 5004, PARAM_ID_TILT_TAKEOVER_RAD, 0.4f);
+    send_cmd(CMD_SET_PARAM, 5005, PARAM_ID_TILT_TAKEOVER_RAD, 2.0f);   /* 範囲外 */
+    send_cmd(CMD_SET_PARAM, 5006, 9999, 1.0f);                         /* 未知ID */
+    send_cmd(CMD_GET_PARAM, 5007, PARAM_ID_TILT_TAKEOVER_RAD, 0.0f);
+    cycle();
+    CHECK(old != 0.4f);
+    CHECK(expect_param_reply(5004, CMD_RESULT_ACCEPTED, PARAM_ID_TILT_TAKEOVER_RAD, 0.4f));
+    CHECK(expect_param_reply(5005, CMD_RESULT_REJECTED_INVALID, PARAM_ID_TILT_TAKEOVER_RAD, 0.4f));
+    CHECK(expect_param_reply(5006, CMD_RESULT_REJECTED_INVALID, 9999, 0.0f));
+    CHECK(expect_param_reply(5007, CMD_RESULT_ACCEPTED, PARAM_ID_TILT_TAKEOVER_RAD, 0.4f));
+
+    /* 選択系は param_id 0・value 0 */
+    send_cmd(CMD_SELECT_CONTROLLER, 5008, 0, (float)CONTROLLER_PID);
+    cycle();
+    CHECK(expect_param_reply(5008, CMD_RESULT_ACCEPTED, 0, 0.0f));
+    end_checks();
+}
+
+static void test_loop_cmd_get_param_in_flight(void)
+{
+    /* GET は飛行中でも受け付ける（読むだけ）。SET は REJECTED_STATE で、返信の value は今の値のまま */
+    to_flight(0.3f);
+    CHECK(L.fsm.state == FS_FLIGHT);
+    const float cur = LP.guard.tilt_takeover_rad;
+    send_cmd(CMD_GET_PARAM, 5101, PARAM_ID_TILT_TAKEOVER_RAD, 0.0f);
+    send_cmd(CMD_SET_PARAM, 5102, PARAM_ID_TILT_TAKEOVER_RAD, 0.4f);
+    cycle();
+    CHECK(expect_param_reply(5101, CMD_RESULT_ACCEPTED, PARAM_ID_TILT_TAKEOVER_RAD, cur));
+    CHECK(expect_param_reply(5102, CMD_RESULT_REJECTED_STATE, PARAM_ID_TILT_TAKEOVER_RAD, cur));
+    CHECK(LP.guard.tilt_takeover_rad == cur);
+    end_checks();
+}
+
+static void test_loop_log_every_n(void)
+{
+    to_standby();
+    CHECK(LP.comm.log_every_n == 1);                         /* 既定は毎周期（test_loop_log_queue と同じ） */
+    send_cmd(CMD_SET_PARAM, 5201, PARAM_ID_LOG_EVERY_N, 4.0f);
+    cycle();
+    CHECK(expect_param_reply(5201, CMD_RESULT_ACCEPTED, PARAM_ID_LOG_EVERY_N, 4.0f));
+    CHECK(LP.comm.log_every_n == 4);
+    ipc_init();                                              /* ここから数える */
+    log_record_t o;
+    int pushed = 0;
+    uint32_t last_cycle_idx = 0;
+    for (int i = 0; i < 40; i++) {
+        const uint32_t before = ipc_log_next_seq();
+        cycle();
+        const bool should = (L.timing.cycle_index % 4u) == 0u;
+        CHECK(ipc_log_next_seq() == before + (should ? 1u : 0u));   /* 周期番号が4の倍数の周期だけ積む */
+        if (should) { pushed++; last_cycle_idx = L.timing.cycle_index; }
+    }
+    CHECK(pushed == 10 && last_cycle_idx % 4u == 0);
+    /* 積まれた分の seq は連続（間引いた周期では進まない）。PC側の欠落検出はそのまま使える */
+    int n = 0; uint32_t last = 0;
+    while (ipc_log_pop(&o)) { if (n > 0) CHECK(o.seq == last + 1u); last = o.seq; n++; }
+    CHECK(n == 10);
+    /* 100 を超える値・0 は受け付けない。最大の100なら100周期に1件 */
+    send_cmd(CMD_SET_PARAM, 5202, PARAM_ID_LOG_EVERY_N, 0.0f);
+    send_cmd(CMD_SET_PARAM, 5203, PARAM_ID_LOG_EVERY_N, 101.0f);
+    cycle();
+    CHECK(expect_param_reply(5202, CMD_RESULT_REJECTED_INVALID, PARAM_ID_LOG_EVERY_N, 4.0f));
+    CHECK(expect_param_reply(5203, CMD_RESULT_REJECTED_INVALID, PARAM_ID_LOG_EVERY_N, 4.0f));
+    end_checks();
+}
+
+static void test_loop_log_queue(void)
+{
+    to_standby();
+    ipc_init();                                              /* ここから数える（旗も空） */
+    log_record_t o;
+    for (int i = 0; i < 10; i++) {
+        const uint32_t before = ipc_log_next_seq();
+        cycle();
+        CHECK(ipc_log_next_seq() == before + 1u);            /* 1周期に1件 */
+        CHECK(ipc_log_pop(&o));
+        CHECK(o.seq == before && o.cycle_start_us == L.log.cycle_start_us && o.state == FS_STANDBY);
+    }
+    CHECK(!ipc_log_pop(&o));
+    /* 読む側がいないと満杯で捨てる。周期は止まらず、seq は進み続ける */
+    run(IPC_LOG_QUEUE_CAPACITY + 5);
+    CHECK(ipc_log_dropped_total() >= 5);
+    CHECK(ipc_log_next_seq() == 10u + IPC_LOG_QUEUE_CAPACITY + 5u);
+    end_checks();
+}
+
+static void test_loop_log_continues_in_estop(void)
+{
+    to_flight(0.3f);
+    ipc_init();
+    ipc_flags_request_estop(ipc_flags());                    /* 操作者の非常停止 */
+    run(3);
+    CHECK(L.fsm.state == FS_EMERGENCY_STOP);
+    uint32_t before = ipc_log_next_seq();
+    run(5);
+    CHECK(ipc_log_next_seq() == before + 5u);                /* 非常停止中も積み続ける */
+    /* IMU途絶（ev==NULL の周期）でも積む */
+    fake_imu_wait_timeout = true; fake_imu_pin_high = false;
+    before = ipc_log_next_seq();
+    run(5);
+    CHECK(L.imu_stalled);
+    CHECK(ipc_log_next_seq() == before + 5u);
+    log_record_t o;
+    uint32_t last = 0; int n = 0;
+    while (ipc_log_pop(&o)) { if (n > 0) CHECK(o.seq == last + 1u); last = o.seq; n++; }
+    CHECK(n > 0 && o.state == FS_EMERGENCY_STOP);
+    end_checks();
+}
+
 const test_t g_tests_loop[] = {
     { "loop: 起動（PWM0→初期化→WDT開始、既定は本番の値）", test_loop_init_ok },
     { "loop: 飛行中でもスロットル0付近では回さない（提案）", test_loop_idle_throttle },
@@ -1100,5 +1343,14 @@ const test_t g_tests_loop[] = {
     { "loop: 待機中のIMU設定不一致は書き直して復帰（提案）", test_loop_imu_cfg_standby_rewrite },
     { "loop: 書き直しが続けて失敗してもアームを止めるだけ（提案）", test_loop_imu_cfg_persistent_failure },
     { "loop: 角速度ループの入力だけジャイロLPF（提案）", test_loop_gyro_lpf_input },
+    { "loop: コマンド SET_PARAM（待機で受付・不正値は元のまま・request_id）", test_loop_cmd_set_param },
+    { "loop: コマンドは飛行中は REJECTED_STATE で何も変えない", test_loop_cmd_rejected_in_flight },
+    { "loop: コマンド 制御器選択・方策（未実装）・未知type", test_loop_cmd_select_policy_unknown },
+    { "loop: コマンドは1周期に IPC_CMD_MAX_PER_CYCLE 件まで", test_loop_cmd_max_per_cycle },
+    { "loop: コマンド GET_PARAM と SET_PARAM の返信（param_id・今の値）", test_loop_cmd_get_param },
+    { "loop: GET_PARAM は飛行中でも受け付ける", test_loop_cmd_get_param_in_flight },
+    { "loop: ログの間引き log_every_n", test_loop_log_every_n },
+    { "loop: ログは1周期1件キューへ、満杯なら捨てて周期は止まらない", test_loop_log_queue },
+    { "loop: 非常停止中・IMU途絶でもログを積み続ける", test_loop_log_continues_in_estop },
 };
 const int g_tests_loop_n = (int)(sizeof(g_tests_loop) / sizeof(g_tests_loop[0]));

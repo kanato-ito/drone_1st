@@ -1,0 +1,5 @@
+/* フラッシュに置く定数の指定（SDK 2.3.1 の同じ名前のファイルの差し替え。drone_fw だけ）。
+   EXCLUDE_FILE に書いたものはフラッシュに置かれず、起動時にRAMへ写される。
+   libgcc と libm は SDK のまま。libfc_core（制御の本体）と libfc_port_pico（ポート層）を足した。
+   SDK を上げたら、元のファイルと見比べる。 */
+*(EXCLUDE_FILE(*libgcc.a: *libm.a: *libfc_core.a: *libfc_port_pico.a:) .rodata*)

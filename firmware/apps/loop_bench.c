@@ -141,6 +141,7 @@ int main(void)
     }
 
     /* ここでWDTが始まる（最後）。以降の printf は短い行だけにし、固まらせない */
+    ipc_init();   /* キューと旗を空に（コア1は未実装なので、ログは積まれて捨てられるだけ） */
     control_loop_init(&L, prm);
 #if PWM_ENABLED
     L.motor_output_enabled = true;
