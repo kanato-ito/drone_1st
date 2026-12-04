@@ -49,7 +49,7 @@ swift test
 
 ```
 .build/debug/FakeDrone            # 別のターミナルで。--drop 5 でログを 5% 捨てる
-.build/debug/GroundStation        # 画面右の「IP」を 127.0.0.1 にして適用
+.build/debug/GroundStation        # 「設定」のタブで IP を 127.0.0.1 にして適用
 ```
 
 A を押すとアーム（スロットル 0 のとき）、コントローラーを切ると 0.5 秒で非常時降下 → 3 秒で非常停止、の動きが画面で見える。

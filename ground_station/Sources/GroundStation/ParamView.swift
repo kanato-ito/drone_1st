@@ -96,7 +96,7 @@ struct ParamView: View {
         let target = "\(link.params?.host ?? "?"):\(ParamWire.port)"
         switch link.params?.connection {
         case nil: return "設定：通信係からの知らせを待っています"
-        case .noHost: return "設定：機体の IP が未設定です（操縦のタブの右で設定）"
+        case .noHost: return "設定：機体の IP が未設定です（設定のタブで入れる）"
         case .connecting: return "設定：\(target) へつないでいます…"
         case .connected: return "設定：\(target) につながっています"
         case .failed(let reason): return "設定：\(target) につながりません（\(reason)）。2 秒ごとに試します"

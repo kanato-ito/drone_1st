@@ -14,6 +14,8 @@ struct RootView: View {
                     .tabItem { Text("操縦") }
                 ParamView()
                     .tabItem { Text("パラメータ") }
+                SettingsView()
+                    .tabItem { Text("設定") }
             }
             .padding(.top, 6)
         }

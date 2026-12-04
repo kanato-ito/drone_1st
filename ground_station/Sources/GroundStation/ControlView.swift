@@ -97,25 +97,21 @@ struct ControlView: View {
 /// 機体の様子（ログの最新値と、届き方）。
 private struct DronePanel: View {
     @EnvironmentObject private var link: LinkModel
-    @State private var hostText = ""
-    @State private var hostError = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("機体").font(.title3.weight(.semibold))
-            hostRow
             if let d = link.status?.drone {
                 arrival(d)
                 if let r = d.latest, (d.lastLogAge ?? 99) < 1 {
                     RecordView(record: r, tilt: tiltLimits)
                 } else {
-                    Text(d.host == nil ? "機体の IP が未設定です" : "機体からログが届いていません")
+                    Text(d.host == nil ? "機体の IP が未設定です（設定のタブで入れる）" : "機体からログが届いていません")
                         .foregroundStyle(.orange)
                 }
             }
             Spacer()
         }
-        .onAppear { hostText = link.droneHost }
     }
 
     /// 取り上げ・非常停止の傾き。機体から読めていればその値、なければ既定値。
@@ -125,22 +121,6 @@ private struct DronePanel: View {
             takeover: e?[100]?.value ?? ParamTable.byID[100]?.defaultValue ?? 0.5236,
             estop: e?[101]?.value ?? ParamTable.byID[101]?.defaultValue ?? 1.0472
         )
-    }
-
-    private var hostRow: some View {
-        HStack {
-            Text("IP")
-            TextField("192.168.x.x（にせの機体は 127.0.0.1）", text: $hostText)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 170)
-                .onSubmit(apply)
-            Button("適用", action: apply)
-        }
-        .foregroundStyle(hostError ? Color.red : Color.primary)
-    }
-
-    private func apply() {
-        hostError = !link.setDroneHost(hostText)
     }
 
     private func arrival(_ d: DroneLinkStatus) -> some View {
