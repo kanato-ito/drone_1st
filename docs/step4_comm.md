@@ -235,10 +235,13 @@ WDT は `control_loop_init` の最後で始まり、餌やりはコア0だけ。
 ### USB の表示（コア1、1秒に1回）
 
 ```
-[comm 12s] wifi=up ip=192.168.1.50 rssi=-68 | rx ctrl=600 dup=1 old=0 gap=0 dtmax=26ms watch=60 bad(c/w/o)=0/0/0 | log sent=11200 pkts=1400 drop(nodest/send)=3/0 q_drop=0 dest=192.168.1.20 | tcp idle acc=1 ref=0 cmd=2 rep=2 repdrop=0 bad=0
+[comm 12s] wifi=up ip=192.168.1.50 rssi=-68 loopmax=2100us loops=52000 boot(loopmax/stall/usbmax)=21ms/0/1ms | rx ctrl=600 dup=1 old=0 gap=0 dtmax=26ms watch=60 bad(c/w/o)=0/0/0 | log sent=11200 pkts=1400 drop(nodest/send)=3/0 q_drop=0 dest=192.168.1.20 | tcp idle acc=1 ref=0 cmd=2 rep=2 repdrop=0 bad=0
 ```
 
-wifi の状態（down / join / noip / up / fail / nonet(ssid?) / badauth）、IP、Pico が受けている電波の強さ（rssi、dBm。読めなければ 0）、受信数（操縦・見ているだけ）、
+wifi の状態（down / join / noip / up / fail / nonet(ssid?) / badauth）、IP、Pico が受けている電波の強さ（rssi、dBm。読めなければ 0）、
+コア1のループの重さ（提案・調査用）: その1秒のループ1回の最大時間（loopmax）とループの回数（loops）。`boot(loopmax/stall/usbmax)` は起動からの累計で、0 に戻さない: ループ1回の最大時間、100ms（仮）を超えた回数、この表示の printf にかかった最大時間。
+`cyw43_arch_init` の間は数えない。USB のポートを開いたまま読まないと printf は約 20ms 待つ（`PICO_STDIO_USB_STDOUT_TIMEOUT_US`）。usbmax が小さいのに stall が増えれば Wi-Fi の送信待ちなどほかの所を疑う。
+受信数（操縦・見ているだけ）、
 操縦パケットの packet_seq の判定（提案。種類1の節）: 同じ番号なので捨てた数（dup）、少し古い番号なので捨てた数（old）、番号の飛びの合計（gap）、その1秒の受信間隔の最大（dtmax。捨てたものも含めて届いた全部で測る）、
 不正数（種類ごと）、送ったログ件数・パケット数、捨てたログ（送り先なし / 送れず）、
 コア0側のキューで捨てた数（q_drop）、ログの送り先、TCP（接続中か、受けた接続・断った接続・積んだコマンド・返信・捨てた返信・不正で閉じた回数）。

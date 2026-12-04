@@ -49,6 +49,7 @@
 #define WIFI_RETRY_DOWN_MS     5000u    /* 切れている・失敗のとき、この間隔で接続をやり直す */
 #define WIFI_RETRY_JOINING_MS  20000u   /* つなぎ中（IP待ち）はこれだけ待ってからやり直す */
 #define REPORT_PERIOD_US       1000000u
+#define LOOP_STALL_US          100000u  /* 調査用: ループ1回がこれを超えたら停止と数える（ログのキューは約136msであふれる） */
 #define TCP_KEEP_IDLE_MS       10000u   /* 相手が消えた接続を片付ける: 10秒無通信→2秒おきに3回確認 */
 #define TCP_KEEP_INTVL_MS      2000u
 #define TCP_KEEP_COUNT         3u
@@ -74,6 +75,13 @@ typedef struct {
     uint32_t ctrl_old;         /* 少し古い packet_seq（順番が入れ替わった） */
     uint32_t ctrl_gap;         /* packet_seq の飛びの合計（届かなかった数） */
     uint32_t ctrl_dt_max_us;   /* 操縦パケットを受け取った間隔の最大（1秒ごとの表示で0に戻す） */
+    /* 提案（調査用）: コア1のループの重さ。1秒ごとの表示で0に戻す。ログのキュー（128件=約136ms）があふれる原因を見る */
+    uint32_t loop_max_us;      /* ループ1回の時間の最大 */
+    uint32_t loops;            /* ループの回数 */
+    /* 提案（調査用）: 起動からの累計。0に戻さないので、USB を見ていない間の停止も残る */
+    uint32_t boot_loop_max_us; /* ループ1回の時間の最大 */
+    uint32_t boot_stalls;      /* LOOP_STALL_US を超えたループの回数 */
+    uint32_t boot_usb_max_us;  /* report の printf 1回の時間の最大（USB の相手が読まないと約20ms待つ。CMakeLists.txt の PICO_STDIO_USB_STDOUT_TIMEOUT_US） */
 } comm_stats_t;
 
 static comm_stats_t s_st;
@@ -449,10 +457,13 @@ static void report(uint32_t sec)
     const int st = wifi_link_status();
     int32_t rssi = 0;
     if (st == CYW43_LINK_UP && cyw43_wifi_get_rssi(&cyw43_state, &rssi) != 0) rssi = 0;   /* 読めなければ 0 */
-    printf("[comm %us] wifi=%s ip=%s rssi=%d | rx ctrl=%u dup=%u old=%u gap=%u dtmax=%ums watch=%u bad(c/w/o)=%u/%u/%u"
+    const uint32_t t_usb = time_us_32();
+    printf("[comm %us] wifi=%s ip=%s rssi=%d loopmax=%uus loops=%u boot(loopmax/stall/usbmax)=%ums/%u/%ums | rx ctrl=%u dup=%u old=%u gap=%u dtmax=%ums watch=%u bad(c/w/o)=%u/%u/%u"
            " | log sent=%u pkts=%u drop(nodest/send)=%u/%u q_drop=%u dest=%s"
            " | tcp %s acc=%u ref=%u cmd=%u rep=%u repdrop=%u bad=%u\n",
            (unsigned)sec, wifi_status_name(st), st == CYW43_LINK_UP ? wifi_ip_string() : "-", (int)rssi,
+           (unsigned)s_st.loop_max_us, (unsigned)s_st.loops,
+           (unsigned)(s_st.boot_loop_max_us / 1000u), (unsigned)s_st.boot_stalls, (unsigned)(s_st.boot_usb_max_us / 1000u),
            (unsigned)s_st.ctrl_rx, (unsigned)s_st.ctrl_dup, (unsigned)s_st.ctrl_old, (unsigned)s_st.ctrl_gap,
            (unsigned)(s_st.ctrl_dt_max_us / 1000u),
            (unsigned)s_st.watch_rx, (unsigned)s_st.bad_ctrl, (unsigned)s_st.bad_watch, (unsigned)s_st.bad_other,
@@ -460,7 +471,11 @@ static void report(uint32_t sec)
            (unsigned)ipc_log_dropped_total(), s_dest_valid ? ip4addr_ntoa(&s_dest) : "-",
            s_client ? "client" : "idle", (unsigned)s_st.tcp_accepted, (unsigned)s_st.tcp_refused, (unsigned)s_st.tcp_cmds,
            (unsigned)s_st.tcp_replies, (unsigned)s_st.tcp_replies_dropped, (unsigned)s_st.tcp_bad);
+    const uint32_t dt_usb = time_us_32() - t_usb;
+    if (dt_usb > s_st.boot_usb_max_us) s_st.boot_usb_max_us = dt_usb;
     s_st.ctrl_dt_max_us = 0;   /* 間隔の最大は1秒ごと */
+    s_st.loop_max_us = 0;
+    s_st.loops = 0;
 }
 
 void comm_core1_entry(void)
@@ -477,7 +492,17 @@ void comm_core1_entry(void)
 
     uint32_t last_report_us = time_us_32();
     uint32_t sec = 0;
+    uint32_t loop_start_us = time_us_32();
     for (;;) {
+        /* 調査用: 前のループ1回の時間（report の printf の時間も含む） */
+        const uint32_t t_loop = time_us_32();
+        const uint32_t dt_loop = t_loop - loop_start_us;
+        if (dt_loop > s_st.loop_max_us) s_st.loop_max_us = dt_loop;
+        if (dt_loop > s_st.boot_loop_max_us) s_st.boot_loop_max_us = dt_loop;
+        if (dt_loop > LOOP_STALL_US) s_st.boot_stalls++;
+        s_st.loops++;
+        loop_start_us = t_loop;
+
         cyw43_arch_poll();    /* lwIP のコールバック（UDP受信・TCP）はすべてここで走る */
         wifi_service();
         if (net_ok) {
