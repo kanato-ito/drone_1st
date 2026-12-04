@@ -232,6 +232,18 @@ WDT は `control_loop_init` の最後で始まり、餌やりはコア0だけ。
 **USB の初期化はコア0**（2026-12-02、実機で判明）: Pico SDK 2.3.1 の `stdio_usb_init()` は、既定のタイマー（default alarm pool）を持つコア＝コア0 以外で呼ぶと、何もせずに `false` を返す（`pico_stdio_usb/stdio_usb.c`）。最初はコア1で呼んでいたため USB が出なかった。
 そのため USB の割り込みと TinyUSB の処理（`tud_task`、約1msごと）はコア0で走る。これは `loop_bench`・`control_bench` と同じ条件で、処理時間の実測（平均192µs・最大333µs）にはもう入っている。ログの `wake_latency_us` と `proc_us` を `loop_bench` のときと比べて確かめる。
 
+### 制御のコードをRAMに置く（決定 2026-12-05）
+
+`drone_fw` では、`fc_core` と `fc_port_pico` のコードと定数をフラッシュでなくRAMに置く（`firmware/linker/hot_ram/`。ほかの試験アプリは今までどおりフラッシュ）。
+フラッシュに置くと、コア1の Wi-Fi の処理とフラッシュのキャッシュを取り合い、コア0の `proc_us` が延びる。
+実測（2026-12-05、STANDBY、操縦 50Hz・ログ毎周期、各30秒×2回）:
+
+| 置き場所 | `proc_us` の平均 | 最大 |
+|---|---|---|
+| 全部フラッシュ（それまで） | 243µs | 536µs |
+| `fc_core` と `fc_port_pico` をRAM（採用） | 201µs | 261µs |
+| さらに SDK の割り込み・タイマー・USB・数学関数もRAM | 200µs | 204µs |
+
 ### USB の表示（コア1、1秒に1回）
 
 ```

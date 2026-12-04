@@ -190,6 +190,9 @@ if(_fc_drone_fw_ok)
     target_compile_definitions(drone_fw PRIVATE
         PICO_STDIO_USB_STDOUT_TIMEOUT_US=20000)
     target_link_libraries(drone_fw PRIVATE fc_core fc_port_pico fc_comm_pico pico_multicore)
+    # 制御（コア0）で毎周期動くコードをRAMに置く（決定 2026-12-05。docs/step4_comm.md）。コア1の Wi-Fi の処理とフラッシュのキャッシュを取り合わないため。
+    # SDK のリンカスクリプトのうち、フラッシュに置くものを決める2ファイルだけを差し替える（SDK 2.3.1 で確認）
+    pico_add_linker_script_override_path(drone_fw ${CMAKE_CURRENT_LIST_DIR}/linker/hot_ram GLOB_FILES)
     if(FC_PWM_ENABLE)
         message(WARNING "FC_PWM_ENABLE=ON: drone_fw がモーターPWMを出します。プロペラを外し、電源の電流制限をかけてから（docs/step4_comm.md）")
         target_compile_definitions(drone_fw PRIVATE FC_PWM_ENABLE=1)
