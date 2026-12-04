@@ -75,7 +75,7 @@ public struct ParamDef: Identifiable, Sendable {
         guard value.isFinite else { return false }
         switch kind {
         case .float: break
-        case .u32: guard value >= 0, value == value.rounded(), value <= 4_294_967_295 else { return false }
+        case .u32: guard value >= 0, value == value.rounded(), value < 4_294_967_296 else { return false }
         case .u16: guard value >= 0, value == value.rounded(), value <= 65_535 else { return false }
         }
         return check(value)
