@@ -10,8 +10,11 @@ struct ControlView: View {
             controllerColumn
                 .frame(minWidth: 480, maxWidth: .infinity, alignment: .topLeading)
             Divider()
-            DronePanel()
-                .frame(width: 340, alignment: .topLeading)
+            ScrollView {
+                DronePanel()
+                    .frame(width: 340, alignment: .topLeading)
+            }
+            .frame(width: 356)
         }
         .padding(20)
     }
@@ -104,7 +107,7 @@ private struct DronePanel: View {
             if let d = link.status?.drone {
                 arrival(d)
                 if let r = d.latest, (d.lastLogAge ?? 99) < 1 {
-                    RecordView(record: r)
+                    RecordView(record: r, tilt: tiltLimits)
                 } else {
                     Text(d.host == nil ? "機体の IP が未設定です" : "機体からログが届いていません")
                         .foregroundStyle(.orange)
@@ -113,6 +116,15 @@ private struct DronePanel: View {
             Spacer()
         }
         .onAppear { hostText = link.droneHost }
+    }
+
+    /// 取り上げ・非常停止の傾き。機体から読めていればその値、なければ既定値。
+    private var tiltLimits: TiltLimits {
+        let e = link.params?.entries
+        return TiltLimits(
+            takeover: e?[100]?.value ?? ParamTable.byID[100]?.defaultValue ?? 0.5236,
+            estop: e?[101]?.value ?? ParamTable.byID[101]?.defaultValue ?? 1.0472
+        )
     }
 
     private var hostRow: some View {
@@ -150,6 +162,7 @@ private struct DronePanel: View {
 
 private struct RecordView: View {
     let record: LogRecord
+    let tilt: TiltLimits
 
     var body: some View {
         let flags = LogFlags(rawValue: record.flags)
@@ -166,6 +179,12 @@ private struct RecordView: View {
             if record.takeoverReason != 0 {
                 Text("PIDが取り上げた理由：\(DroneText.takeoverReason(record.takeoverReason))").foregroundStyle(.purple)
             }
+            HStack(alignment: .top, spacing: 12) {
+                TiltGauge(title: "ロール（後ろから見る）", leftLabel: "左", rightLabel: "右",
+                          angle: angle(record.attitude, 0), target: angle(record.targetAttitude, 0), limits: tilt)
+                TiltGauge(title: "ピッチ（右から見る）", leftLabel: "後", rightLabel: "前",
+                          angle: angle(record.attitude, 1), target: angle(record.targetAttitude, 1), limits: tilt)
+            }
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 4) {
                 GridRow {
                     Text("")
@@ -180,11 +199,7 @@ private struct RecordView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("デューティ（上限 0.6）" + (flags.contains(.mixerSaturated) ? "　飽和" : ""))
                     .foregroundStyle(flags.contains(.mixerSaturated) ? Color.red : Color.primary)
-                HStack(alignment: .bottom, spacing: 10) {
-                    ForEach(0..<4, id: \.self) { i in
-                        DutyBar(label: "M\(i + 1)", value: i < record.duty.count ? record.duty[i] : 0)
-                    }
-                }
+                MotorLayout(duty: record.duty)
             }
             Text("処理時間 \(record.procUs) µs　INT1の取りこぼし \(record.int1Missed)　機体が捨てたログ \(record.droppedTotal)")
                 .font(.caption)
@@ -209,6 +224,10 @@ private struct RecordView: View {
         }
     }
 
+    private func angle(_ a: [Float], _ i: Int) -> Float {
+        i < a.count ? a[i] : 0
+    }
+
     private func deg(_ a: [Float], _ i: Int) -> String {
         String(format: "%+6.1f°", (i < a.count ? a[i] : 0) * 180 / .pi)
     }
@@ -217,6 +236,7 @@ private struct RecordView: View {
 private struct DutyBar: View {
     let label: String
     let value: Float
+    var height: CGFloat = 80
 
     var body: some View {
         VStack(spacing: 2) {
@@ -224,11 +244,130 @@ private struct DutyBar: View {
                 RoundedRectangle(cornerRadius: 3).fill(Color.secondary.opacity(0.15))
                 RoundedRectangle(cornerRadius: 3)
                     .fill(value >= 0.59 ? Color.red : Color.accentColor)
-                    .frame(height: 80 * CGFloat(min(max(value / 0.6, 0), 1)))
+                    .frame(height: height * CGFloat(min(max(value / 0.6, 0), 1)))
             }
-            .frame(width: 22, height: 80)
+            .frame(width: 22, height: height)
             Text(label).font(.caption2)
             Text(String(format: "%.2f", value)).font(.caption2).monospacedDigit()
+        }
+    }
+}
+
+/// 4つのモーターを、上から見た機体の並びで出す（機首が上）。
+/// 並びと回る向きは設計メモの符号表どおり：右前 M2・左前 M4・右後ろ M1・左後ろ M3、M1 と M4 が時計回り。
+private struct MotorLayout: View {
+    let duty: [Float]
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Label("前（機首）", systemImage: "arrow.up")
+                .font(.caption.weight(.semibold))
+            Grid(horizontalSpacing: 36, verticalSpacing: 6) {
+                GridRow {
+                    bar(4, "左前", clockwise: true)
+                    bar(2, "右前", clockwise: false)
+                }
+                GridRow {
+                    bar(3, "左後ろ", clockwise: false)
+                    bar(1, "右後ろ", clockwise: true)
+                }
+            }
+            Text("上から見た並び。↻ は上から見て時計回り")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func bar(_ motor: Int, _ place: String, clockwise: Bool) -> some View {
+        let i = motor - 1
+        return DutyBar(label: "M\(motor) \(place) \(clockwise ? "↻" : "↺")",
+                       value: i < duty.count ? duty[i] : 0,
+                       height: 56)
+    }
+}
+
+/// 取り上げ・非常停止の傾き [rad]
+struct TiltLimits {
+    var takeover: Float
+    var estop: Float
+}
+
+/// 傾きを絵で出す。外から機体を見た形（ロールは後ろから、ピッチは右から）。
+/// 太い線が今の姿勢、点線が目標。橙の目盛りが PID の取り上げ、赤の目盛りが非常停止の傾き。
+/// 符号：ロール + は右が下がる、ピッチ + は機首が下がる（機体座標 x前・y左・z上）。どちらも絵では時計回り。
+private struct TiltGauge: View {
+    let title: String
+    let leftLabel: String
+    let rightLabel: String
+    let angle: Float
+    let target: Float
+    let limits: TiltLimits
+
+    private let size: CGFloat = 150
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(title).font(.caption.weight(.semibold))
+            ZStack {
+                Circle().fill(Color.secondary.opacity(0.08))
+                Circle().stroke(Color.secondary.opacity(0.3), lineWidth: 1)
+                // 水平の基準線
+                Rectangle()
+                    .fill(Color.secondary.opacity(0.35))
+                    .frame(width: size, height: 1)
+                ticks(limits.takeover, color: .orange)
+                ticks(limits.estop, color: .red)
+                // 目標
+                Path { p in
+                    p.move(to: CGPoint(x: size * 0.11, y: size / 2))
+                    p.addLine(to: CGPoint(x: size * 0.89, y: size / 2))
+                }
+                .stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                .frame(width: size, height: size)
+                .rotationEffect(.radians(Double(target)))
+                // 今の姿勢（機体）。右の端に印をつけて向きが分かるようにする
+                HStack(spacing: 0) {
+                    Capsule().fill(bodyColor).frame(width: size * 0.66, height: 7)
+                    Circle().fill(bodyColor).frame(width: 12, height: 12)
+                }
+                .offset(x: 3)
+                .rotationEffect(.radians(Double(angle)))
+                HStack {
+                    Text(leftLabel)
+                    Spacer()
+                    Text(rightLabel)
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+                .offset(y: -14)
+            }
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+            Text(String(format: "%+.1f°（目標 %+.1f°）", angle * 180 / .pi, target * 180 / .pi))
+                .font(.caption)
+                .monospacedDigit()
+        }
+    }
+
+    private var bodyColor: Color {
+        let a = abs(angle)
+        if a >= limits.estop { return .red }
+        if a >= limits.takeover { return .orange }
+        return .primary
+    }
+
+    /// 円の縁の ±limit の位置に、左右 4 つの目盛り
+    private func ticks(_ limit: Float, color: Color) -> some View {
+        ZStack {
+            ForEach([limit, -limit, .pi + limit, .pi - limit], id: \.self) { a in
+                Rectangle()
+                    .fill(color)
+                    .frame(width: 12, height: 3)
+                    .offset(x: size / 2 - 6)
+                    .rotationEffect(.radians(Double(a)))
+            }
         }
     }
 }
