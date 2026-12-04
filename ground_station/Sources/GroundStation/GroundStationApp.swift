@@ -7,9 +7,9 @@ struct GroundStationApp: App {
 
     var body: some Scene {
         Window("操縦", id: "control") {
-            ControlView()
+            RootView()
                 .environmentObject(appDelegate.model)
-                .frame(minWidth: 860, minHeight: 520)
+                .frame(minWidth: 980, minHeight: 640)
         }
     }
 }

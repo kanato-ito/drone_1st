@@ -12,6 +12,8 @@ final class LinkModel: ObservableObject {
     @Published private(set) var helperMessage = "通信係を起動しています…"
     /// 機体の IP（ルーターで固定したもの）。にせの機体なら 127.0.0.1
     @Published private(set) var droneHost: String
+    /// 設定 TCP の様子とパラメータ（通信係の設定係から）
+    @Published private(set) var params: ParamStatus?
 
     private static let droneHostKey = "droneHost"
 
@@ -57,6 +59,26 @@ final class LinkModel: ObservableObject {
         send(.clearEstop)
     }
 
+    /// 機体のパラメータを読み直す（空なら全部）。
+    func readParams(_ ids: [UInt16] = []) {
+        send(.readParams(ids))
+    }
+
+    func writeParams(_ writes: [ParamWrite]) {
+        guard !writes.isEmpty else { return }
+        send(.writeParams(writes))
+    }
+
+    func acknowledgeReboot() {
+        send(.acknowledgeReboot)
+    }
+
+    /// 機体が飛行指示待機で、ログが新しい（パラメータを変えてよい）とき true。
+    var droneInStandby: Bool {
+        guard let d = status?.drone, let r = d.latest, let age = d.lastLogAge, age < 1 else { return false }
+        return r.state == 2
+    }
+
     private func send(_ request: LinkRequest) {
         guard let data = LinkCoding.encode(request) else { return }
         requestSocket?.send(data, toPort: LinkPorts.helperCommand)
@@ -79,6 +101,10 @@ final class LinkModel: ObservableObject {
         statusAge = 0
     }
 
+    private func receiveParams(_ p: ParamStatus) {
+        if params != p { params = p }
+    }
+
     /// 受信は専用スレッドで待ち、受け取ったら画面のスレッドへ渡す。
     private func startReceiver() {
         let socket: UDPSocket
@@ -91,8 +117,13 @@ final class LinkModel: ObservableObject {
         let thread = Thread { [weak self] in
             while true {
                 guard let data = socket.receive(),
-                      let s = LinkCoding.decode(LinkStatus.self, from: data) else { continue }
-                Task { @MainActor in self?.receive(s) }
+                      let message = LinkCoding.decode(UIMessage.self, from: data) else { continue }
+                switch message {
+                case .status(let s):
+                    Task { @MainActor in self?.receive(s) }
+                case .params(let p):
+                    Task { @MainActor in self?.receiveParams(p) }
+                }
             }
         }
         thread.name = "groundstation.status"
