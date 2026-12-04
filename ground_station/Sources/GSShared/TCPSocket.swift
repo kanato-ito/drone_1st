@@ -148,10 +148,11 @@ public final class TCPListener: @unchecked Sendable {
 
     /// `loopbackOnly` が true なら 127.0.0.1 だけで待つ。
     public init(port: UInt16, loopbackOnly: Bool = true) throws {
-        fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
-        guard fd >= 0 else { throw UDPSocket.SocketError.create(errno) }
+        // init の途中では self を使えない（クロージャに捕まえられない）ので、ローカルの sock で準備してから入れる
+        let sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
+        guard sock >= 0 else { throw UDPSocket.SocketError.create(errno) }
         var one: Int32 = 1
-        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
 
         var addr = sockaddr_in()
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -160,20 +161,21 @@ public final class TCPListener: @unchecked Sendable {
         addr.sin_addr = in_addr(s_addr: loopbackOnly ? inet_addr("127.0.0.1") : INADDR_ANY)
         let bound = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                bind(sock, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
-        guard bound == 0, listen(fd, 4) == 0 else {
+        guard bound == 0, listen(sock, 4) == 0 else {
             let e = errno
-            Darwin.close(fd)
+            Darwin.close(sock)
             throw UDPSocket.SocketError.bind(port: port, errno: e)
         }
 
         var actual = sockaddr_in()
         var len = socklen_t(MemoryLayout<sockaddr_in>.size)
         _ = withUnsafeMutablePointer(to: &actual) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) }
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(sock, $0, &len) }
         }
+        fd = sock
         self.port = UInt16(bigEndian: actual.sin_port)
     }
 
