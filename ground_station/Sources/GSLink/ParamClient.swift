@@ -263,7 +263,7 @@ final class ParamClient: @unchecked Sendable {
         case .timeout:
             return
         case .closed:
-            disconnect(reason: "機体が設定の接続を切りました（ほかのプログラムがつないでいるかもしれません）")
+            disconnect(reason: "機体が設定の接続を切りました（機体が再起動したか、ほかのプログラムがつないでいます）")
             return
         case .data(let d):
             rx += d

@@ -37,11 +37,16 @@ struct ControlView: View {
             Spacer()
             if link.status?.estopLatched == true {
                 HStack {
-                    Text("非常停止を送り続けています")
-                        .font(.headline)
-                        .foregroundStyle(.red)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("非常停止を送り続けています")
+                            .font(.headline)
+                            .foregroundStyle(.red)
+                        Text("戻すには、先にここで解除してから、機体の電源を入れ直します（機体は電源を入れ直すまで非常停止のまま）")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer()
-                    Button("非常停止を解除（機体の電源を入れ直した後）") { link.clearEstop() }
+                    Button("非常停止を解除") { link.clearEstop() }
                 }
             }
         }
