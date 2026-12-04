@@ -35,6 +35,7 @@ set(FC_CORE_SOURCES
     ${_FC_ROOT}/src/spsc_ring.c
     ${_FC_ROOT}/src/ipc.c
     ${_FC_ROOT}/src/comm_wire.c
+    ${_FC_ROOT}/src/ctrl_seq.c
 )
 
 # ---- C++版への切り替え（提案: kanato が1つずつ書き換えるので、モジュールごとに独立して切り替える）----

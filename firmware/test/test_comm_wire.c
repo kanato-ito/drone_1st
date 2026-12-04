@@ -6,6 +6,7 @@
  */
 #include <stdlib.h>
 #include "comm_wire.h"
+#include "ctrl_seq.h"
 #include "params.h"
 #include "test_common.h"
 
@@ -439,6 +440,71 @@ static void test_params_by_id_values(void)
     CHECK(!params_validate(&p));
 }
 
+/* ---------------------------------------------------------------- 操縦パケットの番号の判定（ctrl_seq、提案） */
+
+static void test_ctrl_seq_basic(void)
+{
+    ctrl_seq_t s;
+    uint32_t sk = 99u;
+    ctrl_seq_init(&s);
+    /* 最初の1個は何番でも受け入れる */
+    CHECK(ctrl_seq_check(&s, 10u, 1000u, &sk) == CTRL_SEQ_NEW && sk == 0u);
+    /* 次の番号 */
+    CHECK(ctrl_seq_check(&s, 11u, 1020u, &sk) == CTRL_SEQ_NEW && sk == 0u);
+    /* 同じ番号は捨てる。状態は進めない */
+    CHECK(ctrl_seq_check(&s, 11u, 1021u, &sk) == CTRL_SEQ_DUP && sk == 0u);
+    CHECK(s.last_seq == 11u && s.last_ms == 1020u);
+    /* 飛び: 12,13 が来ずに 14 */
+    CHECK(ctrl_seq_check(&s, 14u, 1080u, &sk) == CTRL_SEQ_NEW && sk == 2u);
+    /* 遅れて届いた 13 は古いので捨てる */
+    CHECK(ctrl_seq_check(&s, 13u, 1085u, &sk) == CTRL_SEQ_OLD && sk == 0u);
+    CHECK(s.last_seq == 14u);
+    CHECK(ctrl_seq_check(&s, 15u, 1100u, NULL) == CTRL_SEQ_NEW);   /* skipped は NULL でもよい */
+    CHECK(ctrl_seq_accepted(CTRL_SEQ_NEW) && ctrl_seq_accepted(CTRL_SEQ_RESTART));
+    CHECK(!ctrl_seq_accepted(CTRL_SEQ_DUP) && !ctrl_seq_accepted(CTRL_SEQ_OLD));
+}
+
+static void test_ctrl_seq_restart(void)
+{
+    ctrl_seq_t s;
+    uint32_t sk = 99u;
+    ctrl_seq_init(&s);
+    CHECK(ctrl_seq_check(&s, 5000u, 0u, &sk) == CTRL_SEQ_NEW);
+    /* ちょうど OLD_RANGE だけ戻る: 入れ替わりとみなして捨てる */
+    CHECK(ctrl_seq_check(&s, 5000u - CTRL_SEQ_OLD_RANGE, 10u, &sk) == CTRL_SEQ_OLD);
+    /* それより大きく戻る: 送り側の起動し直し。受け入れて基準を取り直す */
+    CHECK(ctrl_seq_check(&s, 5000u - CTRL_SEQ_OLD_RANGE - 1u, 20u, &sk) == CTRL_SEQ_RESTART && sk == 0u);
+    CHECK(s.last_seq == 5000u - CTRL_SEQ_OLD_RANGE - 1u && s.last_ms == 20u);
+    /* 1 から送り直し（大きく戻る） */
+    CHECK(ctrl_seq_check(&s, 1u, 40u, &sk) == CTRL_SEQ_RESTART);
+    CHECK(ctrl_seq_check(&s, 2u, 60u, &sk) == CTRL_SEQ_NEW && sk == 0u);
+
+    /* 短い送信のあとすぐ起動し直した（番号が少ししか戻らない）: 静かな時間が RESYNC_MS 未満なら捨て、以上なら受け入れる */
+    ctrl_seq_init(&s);
+    CHECK(ctrl_seq_check(&s, 30u, 1000u, &sk) == CTRL_SEQ_NEW);
+    CHECK(ctrl_seq_check(&s, 1u, 1000u + CTRL_SEQ_RESYNC_MS - 1u, &sk) == CTRL_SEQ_OLD);
+    CHECK(ctrl_seq_check(&s, 1u, 1000u + CTRL_SEQ_RESYNC_MS, &sk) == CTRL_SEQ_RESTART);
+    CHECK(ctrl_seq_check(&s, 2u, 1000u + CTRL_SEQ_RESYNC_MS + 20u, &sk) == CTRL_SEQ_NEW);
+    /* 同じ番号でも、長く静かだったあとなら受け入れる（中身は同じなので害はない） */
+    CHECK(ctrl_seq_check(&s, 2u, 1000u + 2u * CTRL_SEQ_RESYNC_MS + 20u, &sk) == CTRL_SEQ_RESTART);
+}
+
+static void test_ctrl_seq_wrap(void)
+{
+    ctrl_seq_t s;
+    uint32_t sk = 99u;
+    ctrl_seq_init(&s);
+    /* 番号の巻き戻り（0xFFFFFFFF → 0）は新しい番号 */
+    CHECK(ctrl_seq_check(&s, 0xFFFFFFFEu, 0u, &sk) == CTRL_SEQ_NEW);
+    CHECK(ctrl_seq_check(&s, 0xFFFFFFFFu, 20u, &sk) == CTRL_SEQ_NEW && sk == 0u);
+    CHECK(ctrl_seq_check(&s, 1u, 40u, &sk) == CTRL_SEQ_NEW && sk == 1u);     /* 0 が飛んだ */
+    CHECK(ctrl_seq_check(&s, 0xFFFFFFFFu, 45u, &sk) == CTRL_SEQ_OLD);        /* 巻き戻りをまたいだ古い番号 */
+    /* 時刻 [ms] の巻き戻りも差で扱う */
+    ctrl_seq_init(&s);
+    CHECK(ctrl_seq_check(&s, 7u, 0xFFFFFFF0u, &sk) == CTRL_SEQ_NEW);
+    CHECK(ctrl_seq_check(&s, 7u, 0x00000010u, &sk) == CTRL_SEQ_DUP);         /* 0x20 ms しかたっていない */
+}
+
 const test_t g_tests_comm[] = {
     { "comm: CRC-32（既知値 123456789 → 0xCBF43926）", test_wire_crc },
     { "comm: 操縦パケット 固定ベクトル・往復", test_wire_control },
@@ -450,5 +516,8 @@ const test_t g_tests_comm[] = {
     { "comm: TCP返信のエンコード", test_wire_tcp_reply },
     { "params: 全IDの読み書き往復（get→set で同じ値）", test_params_by_id_roundtrip },
     { "params: IDの割り当て・範囲外と整数でない値の拒否・log_every_n", test_params_by_id_values },
+    { "ctrl_seq: 新しい番号・同じ番号・飛び・古い番号", test_ctrl_seq_basic },
+    { "ctrl_seq: 送り側の起動し直し（大きく戻る・長く静か）", test_ctrl_seq_restart },
+    { "ctrl_seq: 番号と時刻の32bit巻き戻り", test_ctrl_seq_wrap },
 };
 const int g_tests_comm_n = (int)(sizeof(g_tests_comm) / sizeof(g_tests_comm[0]));

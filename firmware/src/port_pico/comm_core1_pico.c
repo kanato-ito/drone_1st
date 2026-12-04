@@ -8,6 +8,7 @@
  *
  * やること:
  *   - UDP 47001 受信: 種類1（操縦）→ mailbox_write と非常停止・ディスアームの旗、種類3（見ているだけ）→ 送り先IPの記録だけ。
+ *     操縦は packet_seq が新しいものだけメールボックスに書く（同じ・少し古い番号は捨てる。src/ctrl_seq.c、提案）。旗は捨てるパケットでも伝える。
  *   - ログ送信: ipc_log_pop で取り出し、8件たまるか最初の1件から20ms経ったら、最後に有効な種類1/3の送り元IPの47002へ。
  *   - TCP 47003（同時に1クライアント）: フレーム → cmd_msg_t → ipc_cmd_push_wait(cmd, 0)、満杯なら1件保留して再試行。
  *     ipc_reply_pop → 接続中のクライアントへ。
@@ -30,6 +31,7 @@
 
 #include "comm_core1.h"
 #include "comm_wire.h"
+#include "ctrl_seq.h"
 #include "ipc.h"
 #include "mailbox.h"
 
@@ -50,7 +52,6 @@
 #define TCP_KEEP_IDLE_MS       10000u   /* 相手が消えた接続を片付ける: 10秒無通信→2秒おきに3回確認 */
 #define TCP_KEEP_INTVL_MS      2000u
 #define TCP_KEEP_COUNT         3u
-#define CTRL_SEQ_OLD_RANGE     100u     /* 提案（調査用）: packet_seq がこれ以内で戻ったら「順番の入れ替わり」、より大きく戻ったら送り側の再起動とみなす */
 
 typedef struct {
     uint32_t ctrl_rx;          /* 有効な操縦パケット */
@@ -68,18 +69,18 @@ typedef struct {
     uint32_t tcp_replies;
     uint32_t tcp_replies_dropped;
     uint32_t tcp_bad;          /* 不正なフレーム等で接続を閉じた回数 */
-    /* 提案（調査用）: 操縦パケットの packet_seq の見張り。動作は変えず、数えるだけ */
-    uint32_t ctrl_dup;         /* 1つ前と同じ packet_seq（同じパケットが2回届いた） */
-    uint32_t ctrl_old;         /* 1つ前より小さい packet_seq（順番が入れ替わった・送り側の再起動） */
+    /* 操縦パケットの packet_seq の判定（ctrl_seq、提案）。dup・old はメールボックスに書かずに捨てた数 */
+    uint32_t ctrl_dup;         /* 前と同じ packet_seq（同じパケットが2回届いた） */
+    uint32_t ctrl_old;         /* 少し古い packet_seq（順番が入れ替わった） */
     uint32_t ctrl_gap;         /* packet_seq の飛びの合計（届かなかった数） */
     uint32_t ctrl_dt_max_us;   /* 操縦パケットを受け取った間隔の最大（1秒ごとの表示で0に戻す） */
 } comm_stats_t;
 
 static comm_stats_t s_st;
 
-/* packet_seq の見張りの状態 */
+/* packet_seq の判定の状態と、受け取った間隔の計測 */
+static ctrl_seq_t s_ctrl_seq;   /* 0 で初期化 = まだ何も受け入れていない（ctrl_seq_init と同じ） */
 static bool s_ctrl_seen;
-static uint32_t s_ctrl_last_seq;
 static uint32_t s_ctrl_last_us;
 
 /* 送り先（最後に有効な種類1か3を送ってきた相手のIP） */
@@ -180,33 +181,25 @@ static void count_bad_udp(uint8_t kind)
     else s_st.bad_other++;
 }
 
-/* 提案（調査用）: 操縦パケットの packet_seq と受け取った間隔を数える。メールボックスへの書き込みは今までどおり（重複・古いものも書く） */
-static void ctrl_seq_watch(uint32_t seq)
+/* 操縦パケットの番号を判定して数える。受け入れるとき true（メールボックスに書く）。
+ * 受け取った間隔（dtmax）は、捨てるものも含めて届いたパケット全部で測る。 */
+static bool ctrl_seq_service(uint32_t seq)
 {
     const uint32_t now = time_us_32();
     if (s_ctrl_seen) {
         const uint32_t dt = now - s_ctrl_last_us;
         if (dt > s_st.ctrl_dt_max_us) s_st.ctrl_dt_max_us = dt;
-        const uint32_t d = seq - s_ctrl_last_seq;   /* 32bit の巻き戻りも差で扱う */
-        if (d == 0u) {
-            s_st.ctrl_dup++;
-            s_ctrl_last_us = now;
-            return;                                  /* 番号は進めない */
-        }
-        if (d >= 0x80000000u) {
-            if ((uint32_t)(0u - d) <= CTRL_SEQ_OLD_RANGE) {
-                s_st.ctrl_old++;                     /* 少しだけ古い番号 = 順番の入れ替わり。基準の番号は進めない */
-                s_ctrl_last_us = now;
-                return;
-            }
-            /* 大きく戻った = 送り側が起動し直した。数えずに基準を取り直す */
-        } else {
-            s_st.ctrl_gap += d - 1u;
-        }
     }
     s_ctrl_seen = true;
-    s_ctrl_last_seq = seq;
     s_ctrl_last_us = now;
+
+    uint32_t skipped = 0;
+    /* 時刻は now_ms()（起動からの ms）。time_us_32()/1000 は約71分で 32bit の巻き戻りと合わない形で戻るので使わない */
+    const ctrl_seq_result_t r = ctrl_seq_check(&s_ctrl_seq, seq, now_ms(), &skipped);
+    if (r == CTRL_SEQ_DUP) s_st.ctrl_dup++;
+    else if (r == CTRL_SEQ_OLD) s_st.ctrl_old++;
+    s_st.ctrl_gap += skipped;
+    return ctrl_seq_accepted(r);
 }
 
 static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_addr_t *addr, u16_t port)
@@ -238,12 +231,14 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip
 
     if (in.kind == COMM_KIND_CONTROL) {
         s_st.ctrl_rx++;
-        ctrl_seq_watch(in.control.packet_seq);
-        /* コア1の割り込みを止めて書く（mailbox.h の約束。書く途中でコア1の割り込みが入らないように） */
-        const uint32_t irq = save_and_disable_interrupts();
-        (void)mailbox_write(&in.control);
-        restore_interrupts(irq);
-        /* sim/c/fcsim.c と同じ考え方: 旗付きなら ipc_flags にも出す（コア0が必ず気づけるように） */
+        if (ctrl_seq_service(in.control.packet_seq)) {
+            /* コア1の割り込みを止めて書く（mailbox.h の約束。書く途中でコア1の割り込みが入らないように） */
+            const uint32_t irq = save_and_disable_interrupts();
+            (void)mailbox_write(&in.control);
+            restore_interrupts(irq);
+        }
+        /* sim/c/fcsim.c と同じ考え方: 旗付きなら ipc_flags にも出す（コア0が必ず気づけるように）。
+         * 安全側なので、番号の判定で捨てたパケットの旗も伝える */
         if (in.control.flags & CTRL_FLAG_ESTOP) ipc_flags_request_estop(ipc_flags());
         if (in.control.flags & CTRL_FLAG_DISARM) ipc_flags_request_disarm(ipc_flags());
     } else {

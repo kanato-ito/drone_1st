@@ -94,7 +94,7 @@ flowchart LR
 | `mailbox.h` `control_packet.h` | 操縦内容の受け渡し | 書く=1 読む=0 | 受信時 / ループ | 4章 | 上書き1個。古い操縦は意味がないのでキューにしない |
 | `ipc_flags.h` | 非常停止・ディスアームの旗 | 立てる=1 下ろす=0 | 同上 | 4章 | 最新値でなく「要求があった」を落とさないため、メールボックスとは別 |
 | `spsc_ring.h` `cmd_msg.h` `log_record.h` `ipc.h` | キュー本体、メッセージ型、ログ/コマンド/返信の入口 | 0⇄1 | ループ / コア1のループ | 4章 | 満杯時の方針だけ`ipc.h`の関数側に持たせ、リングは中立にした |
-| `comm_core1.h` `comm_wire.h` | Wi-Fi(UDP/TCP)とUSB（入口 `comm_core1_entry`）、パケット変換（`comm_wire`） | 1 | コア1のループ | 3,6章 | 変換関数を純粋関数にしてPCで試験する（実装済み）。仕様は [step4_comm.md](step4_comm.md) |
+| `comm_core1.h` `comm_wire.h` `ctrl_seq.h` | Wi-Fi(UDP/TCP)とUSB（入口 `comm_core1_entry`）、パケット変換（`comm_wire`）、操縦パケットの番号の判定（`ctrl_seq`。同じ・少し古い番号を捨てる、提案） | 1 | コア1のループ | 3,6章 | 変換関数と番号の判定を純粋関数にしてPCで試験する（実装済み）。仕様は [step4_comm.md](step4_comm.md) |
 | `board_pins.h` | ピン定数 | - | - | 1章 | 変更不可の値を1か所に |
 
 SDK依存: ヘッダはどれもSDKの型を使わない（`uint`などを出さない）。ISRのコールバックは`.c`側でSDKの形に合わせ`imu_on_int1_edge()`を呼ぶ。理由は、PCで構文・単体試験でき、SDKのバージョン差がヘッダに波及しないため。
@@ -191,10 +191,10 @@ drone_1st/
   docs/architecture.md
   firmware/
     include/          ← 今回作った .h
-    src/              ← 純粋C11（SDKなし）。attitude, controller*, mixer, thrust_model, params, battery, cycle_timer, flight_state, guard, emergency_descent, control_loop, mailbox, ipc*, spsc_ring, comm_wire
+    src/              ← 純粋C11（SDKなし）。attitude, controller*, mixer, thrust_model, params, battery, cycle_timer, flight_state, guard, emergency_descent, control_loop, mailbox, ipc*, spsc_ring, comm_wire, ctrl_seq
       port_pico/      ← Pico SDK に触る唯一の場所: imu_lsm6dsv16x, motor_pwm, batt_adc_pico, clock_wdt_pico, comm_core1_pico（コア1の通信。drone_fw だけ）
     cmake/fc_sources.cmake ← ソース一覧（SDKなし。ホストのCMakeからも include できる）
-    test/             ← PCで試す純粋モジュール（③a: attitude, controller_pid, mixer, thrust_model。③b: flight_state, guard, emergency_descent, control_loop と、ポート・mailbox・ipc_flags の偽物）、spsc_ring・ipc・comm_wire・params のID指定（④）。comm_wire（④）
+    test/             ← PCで試す純粋モジュール（③a: attitude, controller_pid, mixer, thrust_model。③b: flight_state, guard, emergency_descent, control_loop と、ポート・mailbox・ipc_flags の偽物）、spsc_ring・ipc・comm_wire・ctrl_seq・params のID指定（④）。comm_wire（④）
     apps/             ← ブレッドボード試験アプリ（imu_fifo_test, control_bench, loop_bench, motor_test）と本体 drone_fw
     CMakeLists.txt    ← ステップ②で作成（PICO_BOARD=pico2_w、ライブラリ fc_core + fc_port_pico + 試験アプリ）
 ```

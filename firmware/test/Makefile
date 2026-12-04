@@ -5,7 +5,7 @@
 # ③b: flight_state, guard, emergency_descent, control_loop, mailbox, ipc_flags（ポート imu / motor_pwm / 時計 / WDT / batt_adc は
 #   fake_port.c の偽物。mailbox / ipc_flags は本物をそのままリンクし、試験が「PC」と「コア1」の役を演じる）
 # 先に purity で src/*.c を全部ホストgccでコンパイルし、SDKのincludeが混ざったら失敗させる（docs/hw_boundary.md）。
-# ④: spsc_ring, ipc（キュー3本）、comm_wire（ワイヤ形式。test_comm_wire.c は params のID指定の読み書きも試験）。test_ring.c は pthread の2スレッド試験を含むので -pthread を付けている。
+# ④: spsc_ring, ipc（キュー3本）、comm_wire（ワイヤ形式。test_comm_wire.c は params のID指定の読み書きと ctrl_seq も試験）、ctrl_seq（操縦パケットの番号の判定）。test_ring.c は pthread の2スレッド試験を含むので -pthread を付けている。
 #
 # C++版への切り替え（src_cpp/README.md）:
 #   make -C firmware/test CPP_MODULES="thrust_model mixer"
@@ -28,7 +28,7 @@ SRCS    := test_main.c $(SRC_DIR)/attitude.c $(SRC_DIR)/controller.c $(SRC_DIR)/
            $(SRC_DIR)/mixer.c $(SRC_DIR)/imu_mount.c $(SRC_DIR)/thrust_model.c $(SRC_DIR)/params.c \
            $(SRC_DIR)/battery.c $(SRC_DIR)/cycle_timer.c $(SRC_DIR)/gyro_filter.c \
            $(SRC_DIR)/flight_state.c $(SRC_DIR)/guard.c $(SRC_DIR)/emergency_descent.c $(SRC_DIR)/control_loop.c $(SRC_DIR)/mailbox.c $(SRC_DIR)/ipc_flags.c \
-           $(SRC_DIR)/spsc_ring.c $(SRC_DIR)/ipc.c $(SRC_DIR)/comm_wire.c \
+           $(SRC_DIR)/spsc_ring.c $(SRC_DIR)/ipc.c $(SRC_DIR)/comm_wire.c $(SRC_DIR)/ctrl_seq.c \
            test_fsm.c test_guard_descent.c test_ipc.c test_ring.c test_loop.c test_gyro_filter.c test_comm_wire.c fake_port.c
 PURE_SRCS := $(wildcard $(SRC_DIR)/*.c)
 HDRS    := $(wildcard $(INC_DIR)/*.h)
