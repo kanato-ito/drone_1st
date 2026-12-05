@@ -40,6 +40,8 @@ public struct DroneLinkStatus: Codable, Sendable, Equatable {
     public var badPackets: UInt64 = 0
     /// レコードの通し番号の飛びから数えた、届かなかったレコードの数（Wi-Fi で落ちた分と機体が捨てた分の合計）
     public var missingRecords: UInt64 = 0
+    /// すでに受けた番号だけのパケット（同じものが2回届いた・入れ違い）の数。捨てて数えるだけ
+    public var duplicatePackets: UInt64 = 0
     /// 最後にログを受け取ってからの時間 [秒]（受け取っていなければ nil）
     public var lastLogAge: Double?
     /// 最後に受け取ったレコード

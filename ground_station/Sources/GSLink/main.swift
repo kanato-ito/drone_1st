@@ -81,8 +81,7 @@ final class LinkService {
     private var packetSeq: UInt32 = 0
     private var drone = DroneLinkStatus()
     private var lastLogNanos: UInt64?
-    private var lastRecordSeq: UInt32?
-    private var recordStride: UInt32 = 1
+    private var seqTracker = LogSeqTracker()
 
     /// 操縦を送っていない間に「見ているだけ」を送る間隔（50Hz の 10 回に 1 回＝5Hz）
     private let watchEveryTicks: UInt32 = 10
@@ -148,27 +147,21 @@ final class LinkService {
             drone.badPackets += 1
             return
         }
-        drone.logPackets += 1
-        drone.records += UInt64(records.count)
         lastLogNanos = now
 
-        // 間引き（何件に1件送るか）があっても数え違えないよう、同じパケットの中の番号の差を刻みとして使う
-        if records.count >= 2, records[1].seq > records[0].seq {
-            recordStride = records[1].seq - records[0].seq
+        switch seqTracker.accept(records.map(\.seq)) {
+        case .duplicate:
+            // 同じパケットが2回届いた（または入れ違い）。数えず、表示も変えない
+            drone.duplicatePackets += 1
+            return
+        case .rebooted(let from):
+            note("ログの通し番号が大きく戻りました（\(from) → \(records.first?.seq ?? 0)）。機体が再起動したようです")
+            paramClient.droneRebooted()
+        case .fresh(let missing):
+            drone.missingRecords += missing
         }
-        for rec in records {
-            if let last = lastRecordSeq {
-                if rec.seq > last {
-                    let steps = (rec.seq - last) / max(recordStride, 1)
-                    if steps > 1 { drone.missingRecords += UInt64(steps - 1) }
-                } else {
-                    // 番号が戻った＝機体が再起動した。数え直す
-                    note("ログの通し番号が戻りました（\(last) → \(rec.seq)）。機体が再起動したようです")
-                    paramClient.droneRebooted()
-                }
-            }
-            lastRecordSeq = rec.seq
-        }
+        drone.logPackets += 1
+        drone.records += UInt64(records.count)
         drone.latest = records.last
     }
 

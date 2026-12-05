@@ -661,7 +661,7 @@ private struct DetailsFooter: View {
         case .nothing: "送っていない"
         }
         let age = d.lastLogAge.map { String(format: "%.2f 秒前", $0) } ?? "なし"
-        var line = "機体：\(sending)　最後のログ \(age)　レコード \(d.records)　届かなかった \(d.missingRecords)　壊れた \(d.badPackets)"
+        var line = "機体：\(sending)　最後のログ \(age)　レコード \(d.records)　届かなかった \(d.missingRecords)　重なり \(d.duplicatePackets)　壊れた \(d.badPackets)"
         if let r = d.latest {
             line += "　処理時間 \(r.procUs) µs　INT1の取りこぼし \(r.int1Missed)　機体が捨てたログ \(r.droppedTotal)"
         }
