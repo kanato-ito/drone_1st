@@ -78,7 +78,7 @@ typedef struct {
 } imu_int1_event_t;
 
 /** 設定の読み戻し結果の最大行数（imu_config_readback 用の固定長配列のサイズ）。 */
-#define IMU_READBACK_MAX 12
+#define IMU_READBACK_MAX 14
 
 /** 設定レジスタ1本ぶんの「読み戻した値」と「あるべき値」（ブレッドボード試験の表示用）。 */
 typedef struct {
@@ -93,7 +93,7 @@ typedef struct {
 imu_config_t imu_config_default(void);
 
 /**
- * SPI0・CS・INT1を初期化し、IMUを設定する（WHO_AM_I確認、FIFO設定、ODR設定）。
+ * SPI0・CS・INT1を初期化し、IMUを設定する（WHO_AM_I確認、フルスケール、内部フィルタ［ジャイロLPF1 約281Hz・加速度LPF2 約77Hz］、FIFO設定、ODR設定）。
  * 呼ぶコア: コア0。頻度: 起動時に1回。INT1の割り込み登録もここで行う。
  * 失敗時は IMU_ERR_*。呼び出し側は非常停止（理由: IMU初期化失敗）へ移す（設計メモ5章）。
  */
