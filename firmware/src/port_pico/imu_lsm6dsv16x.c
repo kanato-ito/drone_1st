@@ -60,12 +60,33 @@ _Static_assert(((BOARD_IMU_SCK_GPIO  / 8) % 2) == 0 && (BOARD_IMU_SCK_GPIO  % 4)
 #define CTRL3_BDU          (1u << 6)  /* 上位・下位バイトを読み終わるまで出力レジスタを更新しない */
 
 /* lsm6dsv16x_reg.h の LSM6DSV16X_CTRL6 (0x15): FS_G[3:0], LPF1_G_BW[6:4]
- * 値は lsm6dsv16x_gy_full_scale_t: 125dps=0x0, 250=0x1, 500=0x2, 1000=0x3, 2000=0x4, 4000=0xC */
+ * FS_G の値は lsm6dsv16x_gy_full_scale_t: 125dps=0x0, 250=0x1, 500=0x2, 1000=0x3, 2000=0x4, 4000=0xC（bit3:0 だけ使う）
+ * LPF1_G_BW は lsm6dsv16x_filt_gy_lp1_bandwidth_t（AN5763 表20）。ODR 7680Hz・高性能モードでは
+ * 0b000 = 281Hz（位相 -12.5°@20Hz）。LPF1 を通さないと 537Hz。0b11x は ODR 3840Hz 以上では避ける（表20の注） */
 #define REG_CTRL6          0x15
+#define CTRL6_LPF1_G_BW_SHIFT  4
+#define LPF1_G_BW_281HZ        0x0   /* LPF1_G_BW = 0b000 */
+
+/* lsm6dsv16x_reg.h の LSM6DSV16X_CTRL7 (0x16)（AN5763 表2）:
+ * AH_QVAR_EN=bit7, INT2_DRDY_AH_QVAR=bit6, AH_QVAR_C_ZIN[5:4], bit3:1 は予約(0), LPF1_G_EN=bit0。
+ * LPF1_G_EN 以外は使わないので 0（リセット後の既定も0） */
+#define REG_CTRL7          0x16
+#define CTRL7_LPF1_G_EN    (1u << 0)  /* ジャイロのLPF1を有効にする（帯域は CTRL6 の LPF1_G_BW） */
 
 /* lsm6dsv16x_reg.h の LSM6DSV16X_CTRL8 (0x17): FS_XL[1:0], HP_LPF2_XL_BW[7:5]
- * 値は lsm6dsv16x_xl_full_scale_t: 2g=0x0, 4g=0x1, 8g=0x2, 16g=0x3 */
+ * FS_XL の値は lsm6dsv16x_xl_full_scale_t: 2g=0x0, 4g=0x1, 8g=0x2, 16g=0x3（bit1:0 だけ使う）
+ * HP_LPF2_XL_BW は lsm6dsv16x_filt_xl_lp2_bandwidth_t（AN5763 表17）。
+ * 0b100 = ODR/100（7680Hz÷100 ≒ 77Hz。落ち着くまで78サンプル ≒ 10ms） */
 #define REG_CTRL8          0x17
+#define CTRL8_HP_LPF2_XL_BW_SHIFT  5
+#define HP_LPF2_XL_BW_ODR_DIV100   0x4   /* HP_LPF2_XL_BW = 0b100 */
+
+/* lsm6dsv16x_reg.h の LSM6DSV16X_CTRL9 (0x18)（AN5763 表2）:
+ * bit7 予約(0), HP_REF_MODE_XL=bit6, XL_FASTSETTL_MODE=bit5, HP_SLOPE_XL_EN=bit4, LPF2_XL_EN=bit3,
+ * bit2 予約(0), USR_OFF_W=bit1, USR_OFF_ON_OUT=bit0。
+ * LPF2_XL_EN だけ1。HP_SLOPE_XL_EN=0 なので加速度は LPF2（ローパス）側になる */
+#define REG_CTRL9          0x18
+#define CTRL9_LPF2_XL_EN   (1u << 3)  /* 加速度のLPF2を有効にする（帯域は CTRL8 の HP_LPF2_XL_BW） */
 
 /* lsm6dsv16x_reg.h の LSM6DSV16X_FIFO_CTRL1 (0x07): WTM[7:0]（単位はワード = TAG+6バイト。8bit なので最大255） */
 #define REG_FIFO_CTRL1     0x07
@@ -152,6 +173,8 @@ static float s_gyro_rps_per_lsb = 0.0f;
 static float s_accel_g_per_lsb  = 0.0f;
 static uint8_t s_ctrl6_value = 0;
 static uint8_t s_ctrl8_value = 0;
+static uint8_t s_ctrl7_value = 0;   /* ジャイロLPF1 有効（imu_init で決める） */
+static uint8_t s_ctrl9_value = 0;   /* 加速度LPF2 有効（imu_init で決める） */
 
 /* imu_config_check_next が次に調べる表の行（ラウンドロビン） */
 static uint8_t s_check_idx = 0;
@@ -247,8 +270,10 @@ static uint8_t fill_config_table(imu_reg_readback_t t[IMU_READBACK_MAX])
         { "CTRL1(XL)",  REG_CTRL1,      0, (uint8_t)((OP_MODE_HIGH_PERF << 4) | ODR_7680HZ), 0xFF },
         { "CTRL2(G)",   REG_CTRL2,      0, (uint8_t)((OP_MODE_HIGH_PERF << 4) | ODR_7680HZ), 0xFF },
         { "CTRL3",      REG_CTRL3,      0, (uint8_t)(CTRL3_IF_INC | CTRL3_BDU), 0xFF },
-        { "CTRL6(FS_G)", REG_CTRL6,     0, s_ctrl6_value, 0xFF },
-        { "CTRL8(FS_XL)", REG_CTRL8,    0, s_ctrl8_value, 0xFF },
+        { "CTRL6(FS_G,BW)", REG_CTRL6,  0, s_ctrl6_value, 0xFF },
+        { "CTRL7(LPF1_G)", REG_CTRL7,   0, s_ctrl7_value, 0xFF },
+        { "CTRL8(FS_XL,BW)", REG_CTRL8, 0, s_ctrl8_value, 0xFF },
+        { "CTRL9(LPF2_XL)", REG_CTRL9,  0, s_ctrl9_value, 0xFF },
         { "FIFO_CTRL1(WTM)", REG_FIFO_CTRL1, 0, (uint8_t)s_cfg.fifo_watermark_words, 0xFF },
         { "FIFO_CTRL2", REG_FIFO_CTRL2, 0, 0x00, 0xFF },
         { "FIFO_CTRL3(BDR)", REG_FIFO_CTRL3, 0, (uint8_t)((BDR_7680HZ << 4) | BDR_7680HZ), 0xFF },
@@ -435,9 +460,10 @@ static void register_int1_irq(void)
 
 /**
  * 設定レジスタを全部書く（imu_init と imu_config_rewrite が共有）。ソフトリセットはしない。
+ * 書くもの: CTRL3, CTRL6〜9（フルスケール・ジャイロLPF1・加速度LPF2）, FIFO_CTRL1〜4, INT1_CTRL, 最後に CTRL1/2（ODR）。
  * 順序: 設定（ODRを入れる前に全部）→ before_odr()（あれば）→ ODR。
  * before_odr は imu_init が INT1 の登録を差し込むためのもの（imu_config_rewrite は NULL = 再登録しない）。
- * s_cfg と s_ctrl6/8_value は呼ぶ前に決まっていること。
+ * s_cfg と s_ctrl6〜9_value は呼ぶ前に決まっていること。
  */
 static imu_status_t write_config_regs(void (*before_odr)(void))
 {
@@ -445,7 +471,9 @@ static imu_status_t write_config_regs(void (*before_odr)(void))
     /* リセット直後（imu_init）でも、設定が化けた後（imu_config_rewrite）でも同じになるよう、バイト丸ごと書く。 */
     if ((st = reg_write1(REG_CTRL3, (uint8_t)(CTRL3_IF_INC | CTRL3_BDU))) != IMU_OK) return st;
     if ((st = reg_write1(REG_CTRL6, s_ctrl6_value)) != IMU_OK) return st;
+    if ((st = reg_write1(REG_CTRL7, s_ctrl7_value)) != IMU_OK) return st;
     if ((st = reg_write1(REG_CTRL8, s_ctrl8_value)) != IMU_OK) return st;
+    if ((st = reg_write1(REG_CTRL9, s_ctrl9_value)) != IMU_OK) return st;
 
     if ((st = reg_write1(REG_FIFO_CTRL1, (uint8_t)s_cfg.fifo_watermark_words)) != IMU_OK) return st;
     if ((st = reg_write1(REG_FIFO_CTRL2, 0x00)) != IMU_OK) return st;
@@ -491,6 +519,11 @@ imu_status_t imu_init(const imu_config_t *cfg)
         s_cfg.fifo_watermark_words < 1 || s_cfg.fifo_watermark_words > 255) {
         return IMU_ERR_CONFIG;
     }
+    /* 内部フィルタ: FSのコードは CTRL6 の bit3:0 / CTRL8 の bit1:0 だけなので、帯域の欄（bit6:4 / bit7:5）とぶつからない */
+    s_ctrl6_value |= (uint8_t)(LPF1_G_BW_281HZ << CTRL6_LPF1_G_BW_SHIFT);
+    s_ctrl7_value = CTRL7_LPF1_G_EN;
+    s_ctrl8_value |= (uint8_t)(HP_LPF2_XL_BW_ODR_DIV100 << CTRL8_HP_LPF2_XL_BW_SHIFT);
+    s_ctrl9_value = CTRL9_LPF2_XL_EN;   /* HP_SLOPE_XL_EN=0 のまま */
     /* rad/s = LSB × mdps/LSB × 1e-3 × π/180 */
     s_check_idx = 0;
     s_gyro_rps_per_lsb = gyro_mdps * 1.0e-3f * 0.017453292519943295f;
