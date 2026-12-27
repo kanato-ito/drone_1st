@@ -260,6 +260,10 @@ final class Demo {
 
 // ImageRenderer を使うため。Dock には出さず、前にも出ない
 NSApplication.shared.setActivationPolicy(.prohibited)
-let demo = Demo(Options(Array(CommandLine.arguments.dropFirst())))
-demo.start()
+// Swift 5 モードでは、ここ（一番外側）がメインスレッド専用と見なされないので包む
+let demo = MainActor.assumeIsolated {
+    let demo = Demo(Options(Array(CommandLine.arguments.dropFirst())))
+    demo.start()
+    return demo
+}
 RunLoop.main.run()
