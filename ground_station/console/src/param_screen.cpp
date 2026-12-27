@@ -55,7 +55,9 @@ Element state_row(const LinkState& link) {
         return colored("変更できません：" + link.params->failure, kOrange);
     }
     const std::string blocker = param_change_blocker(link);
-    return blocker.empty() ? colored("ready to change", kGreen) : colored(blocker, kOrange);
+    if (!blocker.empty()) return colored(blocker, kOrange);
+    return hbox({colored("ready to change", kGreen), text("   "), text("    ") | ftxui::bgcolor(kField),
+                 dim_text(" editable")});
 }
 
 // ---- 1つの欄 ----
@@ -71,23 +73,59 @@ Element mark(ParamMark m) {
     return text(" ");
 }
 
-/// 入りきらなければ、終わりを「…」にする（全体は下の説明に出る）。
-std::string shortened(const std::string& value, int width) {
-    if (ftxui::string_width(value) <= width) return value;
-    return value.substr(0, static_cast<std::size_t>(width) - 1) + "…";
+/// マスごとに分けた文字（Utf8ToGlyphs。全角の字は「字」と「空」の2マス）の、from から to の手前までをつなぐ。
+std::string join(const std::vector<std::string>& cells, std::size_t from, std::size_t to) {
+    std::string all;
+    for (std::size_t i = from; i < to; ++i) all += cells[i];
+    return all;
 }
 
-/// 値と印。選んでいる欄は色を反転し、画面を送るときの目印（focus）にする。
+/// 入りきらなければ、終わりを「…」にする（全体は下の説明に出る）。
+std::string shortened(const std::string& value, int width) {
+    const auto cells = ftxui::Utf8ToGlyphs(value);
+    const auto room = static_cast<std::size_t>(width);
+    return cells.size() <= room ? value : join(cells, 0, room - 1) + "…";
+}
+
+/// 入力中の文字とカーソル。入りきらなければ、打っている終わりの側を見せる。
+std::string typed(const TextInput& input, int width) {
+    const auto cells = ftxui::Utf8ToGlyphs(input.text());
+    const std::size_t room = static_cast<std::size_t>(width) - 1;
+    return join(cells, cells.size() > room ? cells.size() - room : 0, cells.size()) + "_";
+}
+
+/// 欄の色。文字の色で値の様子（変えた・条件に合わない）を、背景で変えられるか・選んでいるかを表す。
+struct CellColors {
+    Color text;
+    std::optional<Color> background;
+};
+
+CellColors cell_colors(const ParamDef& def, const ParamPage& page, const LinkState& link) {
+    const bool selected = &def == &page.selected();
+    const bool changeable = param_change_blocker(link).empty();
+    const bool invalid = page.edits().is_invalid(def, entries_of(link));
+    const bool changed = page.edits().is_changed(def, entries_of(link));
+    if (selected && page.mode() == ParamPage::Mode::input) return {Color::Black, kTyping};
+    if (selected) {  // 目立つように塗りつぶす。黄と赤の意味は、背景の色として残す
+        const Color plain = changeable ? kSelected : kSelectedLocked;
+        return {Color::Black, invalid ? kRed : changed ? kYellow : plain};
+    }
+    const Color plain = changeable ? kBright : kLocked;
+    return {invalid ? kRed : changed ? kYellow : plain, changeable ? std::optional(kField) : std::nullopt};
+}
+
+/// 値と印。選んでいる欄は、画面を送るときの目印（focus）にもする。
 Element cell(const ParamDef& def, const ParamPage& page, const LinkState& link, int width) {
     const ParamEntries& entries = entries_of(link);
-    const ParamEdits& edits = page.edits();
-    const bool changed = edits.is_changed(def, entries);
-    const Color color = edits.is_invalid(def, entries) ? kRed : changed ? kYellow : kBright;
-    Element value = colored(std::format("{:>{}}", shortened(edits.text(def, entries), width), width), color);
-    if (changed) value = value | ftxui::bold;
-    const Element both = hbox({value, mark(edits.mark(def, entries))});
-    return &def == &page.selected() ? hbox({value | ftxui::inverted, mark(edits.mark(def, entries))}) | ftxui::focus
-                                    : both;
+    const bool selected = &def == &page.selected();
+    const bool typing = selected && page.mode() == ParamPage::Mode::input;
+    const std::string content = typing ? typed(page.input(), width) : shortened(page.edits().text(def, entries), width);
+    const CellColors colors = cell_colors(def, page, link);
+    Element value = hbox({filler(), colored(content, colors.text)}) | ftxui::size(ftxui::WIDTH, ftxui::EQUAL, width);
+    if (colors.background) value = value | ftxui::bgcolor(*colors.background);
+    if (selected || page.edits().is_changed(def, entries)) value = value | ftxui::bold;
+    const Element both = hbox({value, mark(page.edits().mark(def, entries))});
+    return selected ? both | ftxui::focus : both;
 }
 
 // ---- PID の表と、種類ごとの一覧 ----
@@ -117,10 +155,12 @@ std::string unit_text(const ParamDef& def, const ParamPage& page, const LinkStat
     return std::format("rad ({:.1f}°)", *value * 180 / std::numbers::pi);
 }
 
+/// 幅が足りないときは、右端の条件だけを縮める（欄の位置をそろえておくため。条件の全体は下の説明に出る）。
 Element list_row(const ParamDef& def, const ParamPage& page, const LinkState& link) {
     return hbox({fixed(label(def.name()), kListNameWidth), cell(def, page, link, kListValueWidth), text(" "),
                  fixed(value(unit_text(def, page, link)), kUnitWidth),
-                 fixed(dim_text(format_value(def, def.default_value)), kDefaultWidth), dim_text(rule_text(def))});
+                 fixed(dim_text(format_value(def, def.default_value)), kDefaultWidth),
+                 dim_text(rule_text(def)) | ftxui::xflex_shrink});
 }
 
 /// 種類の見出し。右に、一覧の列の名前を添える。

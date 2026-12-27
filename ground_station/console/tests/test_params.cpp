@@ -13,6 +13,7 @@
 #include "link_json.hpp"
 #include "param_page.hpp"
 #include "settings_page.hpp"
+#include "theme.hpp"
 
 namespace fs = std::filesystem;
 using ftxui::Event;
@@ -532,6 +533,65 @@ void test_params_screen(const fs::path& folder) {
     }
 }
 
+/// 「変えられる欄」の背景が付いているマスの数
+int field_cells(const ScreenState& state, const LinkState& link) {
+    ftxui::Screen screen(100, 40);
+    ftxui::Box box;
+    ftxui::Render(screen, build_screen(state, link, ImageCounts{}, box));
+    int n = 0;
+    for (int y = 0; y < screen.dimy(); ++y) {
+        for (int x = 0; x < screen.dimx(); ++x) n += screen.PixelAt(x, y).background_color == theme::kField ? 1 : 0;
+    }
+    return n;
+}
+
+void test_field_background(const fs::path& folder) {
+    LinkState link = ready_link();
+    ScreenState state = params_state(100, 40, link, folder);
+    state.drone_host = "192.168.1.50";
+    ScreenState settings = state;
+    settings.page = Page::settings;
+    check(field_cells(state, link) > 36 * 7 && field_cells(settings, link) == 15, "変えられる欄には背景を付ける");
+    link.status->drone.latest->state = 3;
+    check(field_cells(state, link) == 0 && field_cells(settings, link) == 0, "変えられないときは背景を付けない");
+}
+
+/// 画面の中で、背景が color のマスの文字をつないだもの
+std::string text_on(const ScreenState& state, const LinkState& link, const ftxui::Color& color) {
+    ftxui::Screen screen(80, 24);
+    ftxui::Box box;
+    ftxui::Render(screen, build_screen(state, link, ImageCounts{}, box));
+    std::string all;
+    for (int y = 0; y < screen.dimy(); ++y) {
+        for (int x = 0; x < screen.dimx(); ++x) {
+            const auto& pixel = screen.PixelAt(x, y);
+            if (pixel.background_color == color) all += pixel.character.empty() ? " " : pixel.character;
+        }
+    }
+    return all;
+}
+
+void test_selected_cell(const fs::path& folder) {
+    LinkState link = ready_link();
+    ScreenState state = params_state(80, 24, link, folder);
+    const auto press = [&](const Event& key) {
+        state.params.on_key(key, link, kNow);
+        state.params.update(link, true);
+    };
+    check(text_on(state, link, theme::kSelected) == "      4", "選んでいる欄は、欄の幅いっぱいを強い色で塗る");
+    press(Event::Return);
+    for (const char c : std::string("0.125")) press(Event::Character(c));
+    check(text_on(state, link, theme::kTyping) == " 0.125_", "入力中の文字を、欄の中にも右寄せで出す");
+    for (const char c : std::string("6789")) press(Event::Character(c));
+    check(text_on(state, link, theme::kTyping) == "256789_", "長い入力は、終わりの側を見せる");
+    press(Event::Return);
+    check(text_on(state, link, theme::kYellow) == "0.1256…",
+          "変えた欄を選んでいるときは黄で塗る");
+    press(Event::Character('u'));
+    link.status->drone.latest->state = 3;
+    check(text_on(state, link, theme::kSelectedLocked) == "      4", "変えられないときも、選んでいる欄は分かる");
+}
+
 void test_confirm_screen(const fs::path& folder) {
     LinkState link = ready_link();
     ScreenState state = params_state(80, 24, link, folder);
@@ -588,6 +648,8 @@ void test_params() {
     test_unknown_items();
     test_settings();
     test_params_screen(folder);
+    test_field_background(folder);
+    test_selected_cell(folder);
     test_confirm_screen(folder);
     test_settings_screen(folder);
     fs::remove_all(folder);

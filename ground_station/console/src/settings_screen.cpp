@@ -1,5 +1,7 @@
 #include "settings_screen.hpp"
 
+#include <format>
+
 #include "files.hpp"
 #include "theme.hpp"
 
@@ -15,12 +17,15 @@ Element row(const std::string& name, const Element& content) {
     return hbox({label(name) | ftxui::size(ftxui::WIDTH, ftxui::EQUAL, 12), content});
 }
 
-Element host_field(const SettingsPage& page, const std::string& host) {
+/// 今変えられるときは、Params の欄と同じ背景を付ける。
+Element host_field(const SettingsPage& page, const LinkState& link, const std::string& host) {
     if (page.editing()) {
         const Element typed = colored(page.input().text(), kBright);
         return hbox({page.input().selected() ? typed | ftxui::inverted : typed, text(" ") | ftxui::inverted});
     }
-    return host.empty() ? colored("未設定（機体へは何も送りません）", kOrange) : colored(host, kBright) | ftxui::bold;
+    const Element shown = host.empty() ? colored("未設定（機体へは何も送りません）", kOrange)
+                                       : colored(std::format("{:<15}", host), kBright) | ftxui::bold;
+    return may_be_flying(link) ? shown : shown | ftxui::bgcolor(kField);
 }
 
 std::string recording_file(const LinkState& link) {
@@ -34,7 +39,7 @@ std::string recording_file(const LinkState& link) {
 Element settings_screen(const SettingsPage& page, const LinkState& link, const std::string& drone_host) {
     return vbox({
         heading("Drone"),
-        row("IP", host_field(page, drone_host)),
+        row("IP", host_field(page, link, drone_host)),
         row("Control", value("UDP 47001, 50 Hz")),
         row("Log", value("UDP 47002 on this Mac")),
         row("Params", value("TCP 47003")),
