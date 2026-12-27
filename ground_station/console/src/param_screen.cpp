@@ -33,7 +33,7 @@ TonedText connection(const LinkState& link) {
     if (!link.params) return {"waiting for GSLink", Tone::dim};
     if (params_connected(link)) return {"connected " + target, Tone::good};
     switch (status.connection) {
-        case ParamConnection::no_host: return {"機体の IP が未設定です（3 の画面で入れます）", Tone::warning};
+        case ParamConnection::no_host: return {kNoDroneHost, Tone::warning};
         case ParamConnection::failed:
             return {target + " につながりません", Tone::warning};
         case ParamConnection::connecting: return {"connecting " + target, Tone::dim};

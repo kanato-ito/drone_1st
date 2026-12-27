@@ -158,7 +158,7 @@ std::string helper_alert(const LinkState& link) {
 /// 機体とのつながりの警告。通信係が途切れているときは、そちらだけを知らせる。
 std::string drone_alert(const LinkState& link) {
     if (!helper_alive(link, kLateS)) return "";
-    if (!link.status->drone.host) return "機体の IP が未設定です（--drone で渡す）";
+    if (!link.status->drone.host) return kNoDroneHost;
     if (!drone_lost(link)) return "";
     const auto age = log_age(link);
     return age ? std::format("機体からのログが {:.1f} 秒届いていません", *age)
@@ -180,7 +180,6 @@ std::vector<TonedText> alerts(const LinkState& link, const LogRecord* record, co
     add(r.estop_reason != 0, "非常停止：" + estop_reason(r.estop_reason), Tone::danger);
     add(r.descent_reason != 0, "降下：" + descent_reason(r.descent_reason), Tone::warning);
     add(r.takeover_reason != 0, "取り上げ：" + takeover_reason(r.takeover_reason), Tone::warning);
-    add(link.params && link.params->drone_rebooted, "機体が再起動し、パラメータは既定値に戻っています", Tone::warning);
     add(!helper.empty(), helper, Tone::danger);
     add(!drone.empty(), drone, Tone::danger);
     if (!s.recording.active && s.recording.error) {
@@ -190,6 +189,8 @@ std::vector<TonedText> alerts(const LinkState& link, const LogRecord* record, co
     }
     add(record != nullptr && battery_volts(r) < limits.battery_low_v, "電圧が低い", Tone::warning);
     add(link.status && !s.controller_connected, "コントローラーがつながっていません", Tone::warning);
+    // 「見た」を押すまで残る知らせなので、通信断などを「ほか n 件」に隠さないように最後に置く
+    add(link.params && link.params->drone_rebooted, "機体が再起動し、パラメータは既定値に戻っています", Tone::warning);
     return list;
 }
 
