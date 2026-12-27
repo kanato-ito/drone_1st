@@ -122,7 +122,7 @@ void test_layout(int columns, int rows, bool big, bool measure) {
         return n;
     };
     bool complete = true;
-    for (const char* word : {"Attitude", "Throttle", "▼ arm limit 5%", "Motors", "M1 ", "M4 ", "Battery", "q: quit"}) {
+    for (const char* word : {"Attitude", "Throttle", "▼ arm limit 5%", "Motors", "M1 ", "M4 ", "Battery", "Ctrl+C: quit"}) {
         complete = complete && count(word) == 1;
     }
     check(complete, name + "見出しとキーの説明が、1つずつ全部出ている");

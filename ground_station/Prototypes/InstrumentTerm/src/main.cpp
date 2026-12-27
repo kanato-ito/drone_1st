@@ -1,6 +1,6 @@
 // 試作：計器の絵をターミナルの中で動かし、なめらかさと CPU の負荷を測る（C++ 版）。
 //   InstrumentTerm [--fps 30] [--seconds 20] [--report ファイル]
-// キー：q・Ctrl+C 終わる、+ / - 速さ、空白 一時停止
+// キー：Ctrl+C 終わる（q などの1文字のキーでは、押し間違えで終わらないようにする）、+ / - 速さ、空白 一時停止
 //
 // スレッドは1つだけ。1コマごとに「入力を読む → 文字を描く → 絵を送る」を順に行うので、
 // FTXUI の出力と画像の命令が途中で混ざることはない。
@@ -129,7 +129,7 @@ void Demo::send_image() {
 /// FTXUI から届いたイベント。使ったら true。
 bool Demo::on_event(const ftxui::Event& event) {
     if (images_.on_event(event, stats_)) return true;  // 画像の返事。キーとして扱わない
-    if (event == ftxui::Event::Character('q') || event == ftxui::Event::CtrlC) {
+    if (event == ftxui::Event::CtrlC) {
         quit("Finished");
     } else if (event == ftxui::Event::Character(' ')) {
         state_.paused = !state_.paused;

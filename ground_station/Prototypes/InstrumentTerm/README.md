@@ -18,7 +18,7 @@ NINJA=~/.pico-sdk/ninja/v1.13.2/ninja
 $CMAKE -S . -B build -G Ninja -DCMAKE_MAKE_PROGRAM=$NINJA
 $CMAKE --build build
 build/instrument_tests          # 試験
-build/InstrumentTerm            # q で終わる
+build/InstrumentTerm            # Ctrl+C で終わる
 build/InstrumentTerm --fps 60 --seconds 15 --report /tmp/cpp60.txt
 ```
 
@@ -28,7 +28,7 @@ build/InstrumentTerm --fps 60 --seconds 15 --report /tmp/cpp60.txt
 | --- | --- |
 | + / - | 速さを 10 枚/秒ずつ変える（測り直す） |
 | 空白 | 一時停止 |
-| q・Ctrl+C | 終わる（測った結果を出す） |
+| Ctrl+C | 終わる（測った結果を出す） |
 
 画面と結果の文字は、理由と警告は日本語、それ以外は英語にする。
 

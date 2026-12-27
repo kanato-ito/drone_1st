@@ -191,7 +191,7 @@ Element build_screen(const ScreenState& state, const Stats& stats, ftxui::Box& i
     }
     const std::string pause = state.paused ? "resume" : "pause";
     const Element keys = state.too_small ? warning("ウィンドウが小さくて計器を出せません")
-                                         : dim_text("q: quit | +/-: fps | space: " + pause);
+                                         : dim_text("Ctrl+C: quit | +/-: fps | space: " + pause);
     const Element content = vbox({
         text(""),
         logo(),
