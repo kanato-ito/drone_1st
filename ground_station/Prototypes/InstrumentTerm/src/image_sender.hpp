@@ -27,7 +27,7 @@ public:
     Support check_support() const;
 
     /// 絵を1枚送る。前の絵の返事がまだなら、送らずに false を返す。
-    bool send(const Attitude& attitude, int width_px, const kitty::Placement& place, Stats& stats);
+    bool send(const FlightData& flight, int width_px, const kitty::Placement& place, Stats& stats);
 
     /// イベントが画像の返事の一部なら true。
     bool on_event(const ftxui::Event& event, Stats& stats);

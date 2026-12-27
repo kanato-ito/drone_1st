@@ -17,7 +17,7 @@
 #include <stdexcept>
 #include <thread>
 
-#include "fake_attitude.hpp"
+#include "fake_flight.hpp"
 #include "image_sender.hpp"
 #include "options.hpp"
 #include "screen.hpp"
@@ -96,8 +96,9 @@ void Demo::tick(ftxui::Loop& loop) {
     last_tick_ms_ = now;
     if (options_.seconds && stats_.elapsed_seconds() > *options_.seconds) quit("Measurement finished");
 
-    state_.attitude = fake_attitude(clock_);
-    state_.image = choose_image_size(TerminalSize::now());
+    state_.flight = fake_flight(clock_);
+    state_.terminal = TerminalSize::now();
+    state_.image = choose_image_size(state_.terminal);
     state_.fps = options_.fps;
 
     const SynchronizedUpdate update;
@@ -119,7 +120,7 @@ void Demo::send_image() {
         throw std::runtime_error("画像の問い合わせに返事がありません。Ghostty で試してください");
     }
     const kitty::Placement place{image_box_.x_min, image_box_.y_min, columns, rows};
-    if (!images_.send(state_.attitude, state_.image.width_px, place, stats_)) return;
+    if (!images_.send(state_.flight, state_.image.width_px, place, stats_)) return;
     const double shown = now_ms();
     if (last_shown_ms_ > 0) stats_.interval.add(shown - last_shown_ms_);
     last_shown_ms_ = shown;

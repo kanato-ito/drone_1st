@@ -1,7 +1,11 @@
 // 端末が無くても確かめられる部分の試験。assert ではなく自前の確かめ方にして、Release でも動くようにする。
 #include <cmath>
+#include <format>
+#include <ftxui/screen/string.hpp>
 #include <iostream>
 
+#include "../tools/screen_text.hpp"
+#include "big_text.hpp"
 #include "instruments.hpp"
 #include "kitty.hpp"
 #include "options.hpp"
@@ -69,18 +73,83 @@ void test_image_size() {
     check(low.rows == 15 && low.columns < 44, "低い窓では縦に合わせて小さくする");
 }
 
+/// 大きな数字は、どの行も同じ幅で、数字が変わっても幅が変わらない。
+void test_big_text() {
+    const auto width = [](const std::string& line) { return ftxui::string_width(line); };
+    const auto lines = big_text("3.85V");
+    check(width(lines[0]) == 17 && width(lines[1]) == 17 && width(lines[2]) == 17, "大きな数字の3行は同じ幅");
+    bool same = true;
+    for (const char c : std::string("0123456789%V x")) {
+        for (const std::string& line : big_text(std::string(1, c))) same = same && width(line) == 3;
+    }
+    check(same, "「.」のほかの字は横3文字ぶん");
+    check(big_text("100%")[0].size() > 0 && width(big_text("  5%")[0]) == width(big_text("100%")[0]),
+          "5% と 100% の幅は同じ");
+}
+
+/// バーが、1文字より細かく伸びるか。割合を少しずつ増やして、見た目が何通りあるか数える。
+void test_bar_is_smooth() {
+    std::string previous;
+    int changes = 0;
+    ScreenState state = make_screen_state(90, 48, 0);
+    for (int i = 0; i <= 600; ++i) {
+        state.flight.duty[0] = i * 0.001;
+        std::string row;
+        for (const std::string& line : screen_text(state)) {
+            const auto at = line.find("M1 ");
+            if (at != std::string::npos) row = line.substr(at, line.find(" 0.", at) - at);
+        }
+        if (row != previous) ++changes;
+        previous = row;
+    }
+    std::cout << "      （満杯までの刻み " << changes << "）\n";
+    check(changes >= 160, "20 文字以上のバーが、1文字あたり約8つの刻みで伸びる");
+}
+
+/// 窓の大きさを変えても、絵の場所と文字が重ならず、右の欄が欠けないか。
+void test_layout(int columns, int rows, bool big, bool measure) {
+    const std::string name = std::format("{}×{}：", columns, rows);
+    const ScreenState state = make_screen_state(columns, rows, 3);
+    ftxui::Box box;
+    const auto lines = screen_text(state, &box);
+    check(box.x_max - box.x_min + 1 == state.image.columns && box.y_max - box.y_min + 1 == state.image.rows,
+          name + "絵の場所が決めた大きさどおり");
+    std::string all;
+    for (const std::string& line : lines) all += line + "\n";
+    const auto count = [&all](const std::string& word) {
+        int n = 0;
+        for (auto at = all.find(word); at != std::string::npos; at = all.find(word, at + 1)) ++n;
+        return n;
+    };
+    bool complete = true;
+    for (const char* word : {"Attitude", "Throttle", "▼ arm limit 5%", "Motors", "M1 ", "M4 ", "Battery", "q: quit"}) {
+        complete = complete && count(word) == 1;
+    }
+    check(complete, name + "見出しとキーの説明が、1つずつ全部出ている");
+    check(count("Measure") == (measure ? 1 : 0) && count("skip ") == (measure ? 1 : 0), name + "Measure の有り無し");
+    check((count("3.") + count("4.") == 0) == big, name + (big ? "大きな数字を使う" : "ふつうの数字を使う"));
+}
+
+void test_layouts() {
+    test_layout(90, 48, true, true);
+    test_layout(150, 60, true, true);
+    test_layout(80, 30, false, true);
+    test_layout(80, 24, false, false);
+    test_layout(60, 48, true, true);
+}
+
 void test_painter() {
     const int width = 290, height = InstrumentPainter::height_for(width);
     std::vector<std::uint8_t> rgba(static_cast<std::size_t>(width * height * 4));
     const InstrumentPainter painter;
-    painter.paint(Attitude{}, width, rgba);
+    painter.paint(FlightData{}, width, rgba);
     const auto pixel = [&](int x, int y) { return &rgba[static_cast<std::size_t>((y * width + x) * 4)]; };
     check(pixel(30, 60)[2] > pixel(30, 60)[0], "水平なら上は空（青が強い）");
     check(pixel(30, 230)[0] > pixel(30, 230)[2], "水平なら下は地面（赤が強い）");
     check(pixel(145, 295)[3] == 0, "2つの計器の間は透明");
     bool thrown = false;
     try {
-        painter.paint(Attitude{}, width + 1, rgba);
+        painter.paint(FlightData{}, width + 1, rgba);
     } catch (const std::invalid_argument&) {
         thrown = true;
     }
@@ -115,6 +184,9 @@ int main() {
     test_base64();
     test_options();
     test_image_size();
+    test_big_text();
+    test_bar_is_smooth();
+    test_layouts();
     test_painter();
     test_shared_memory();
     std::cout << (failures == 0 ? "ALL PASS\n" : "FAIL\n");

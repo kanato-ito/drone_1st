@@ -3,7 +3,7 @@
 #include <ftxui/dom/elements.hpp>
 #include <ftxui/screen/box.hpp>
 
-#include "fake_attitude.hpp"
+#include "fake_flight.hpp"
 #include "stats.hpp"
 
 /// 端末の大きさ。画素が分からない端末では、1文字を 8×16 画素とみなす。
@@ -28,7 +28,8 @@ ImageSize choose_image_size(const TerminalSize& terminal);
 
 /// 画面に出す中身。
 struct ScreenState {
-    Attitude attitude;
+    TerminalSize terminal;
+    FlightData flight;
     ImageSize image;
     int fps = 0;
     bool paused = false;

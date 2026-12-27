@@ -31,7 +31,8 @@ FetchContent_MakeAvailable(ftxui)
 
 # main 以外の部品。アプリ・試験・絵の書き出しで共有する
 add_library(instrument STATIC
-    src/fake_attitude.cpp
+    src/big_text.cpp
+    src/fake_flight.cpp
     src/image_sender.cpp
     src/instruments.cpp
     src/kitty.cpp
@@ -51,6 +52,10 @@ target_link_libraries(InstrumentTerm PRIVATE instrument)
 # 計器の絵を PNG に書き出す道具（見た目を比べる用）
 add_executable(snapshot tools/snapshot.cpp)
 target_link_libraries(snapshot PRIVATE instrument "-framework ImageIO")
+
+# 文字の画面を、色なしの文字だけで書き出す道具（並びを見る用）
+add_executable(screen_text tools/screen_text.cpp)
+target_link_libraries(screen_text PRIVATE instrument)
 
 enable_testing()
 add_executable(instrument_tests tests/tests.cpp)

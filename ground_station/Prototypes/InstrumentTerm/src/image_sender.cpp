@@ -25,7 +25,7 @@ ImageSender::Support ImageSender::check_support() const {
     return now_ms() - asked_ms_ < kSupportTimeoutMs ? Support::unknown : Support::none;
 }
 
-bool ImageSender::send(const Attitude& attitude, int width_px, const kitty::Placement& place, Stats& stats) {
+bool ImageSender::send(const FlightData& flight, int width_px, const kitty::Placement& place, Stats& stats) {
     if (!supported_ || !ready(stats)) return false;
     const std::uint32_t id = next_id_;
     const int height_px = InstrumentPainter::height_for(width_px);
@@ -33,7 +33,7 @@ bool ImageSender::send(const Attitude& attitude, int width_px, const kitty::Plac
     try {
         const double start = now_ms();
         SharedMemory memory(name, static_cast<std::size_t>(width_px) * static_cast<std::size_t>(height_px) * 4);
-        painter_.paint(attitude, width_px, memory.bytes());
+        painter_.paint(flight, width_px, memory.bytes());
         stats.render.add(now_ms() - start);
     } catch (const std::exception& e) {
         SharedMemory::remove(name);

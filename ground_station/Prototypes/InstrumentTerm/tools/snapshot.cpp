@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
     const int width = std::stoi(argv[2]);
     const int height = InstrumentPainter::height_for(width);
     std::vector<std::uint8_t> rgba(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
-    InstrumentPainter().paint(fake_attitude(std::stod(argv[1])), width, rgba);
+    InstrumentPainter().paint(fake_flight(std::stod(argv[1])), width, rgba);
     if (!write_png(rgba, width, height, argv[3])) {
         std::cerr << "PNG を書けない\n";
         return 1;

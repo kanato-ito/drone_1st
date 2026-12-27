@@ -1,5 +1,6 @@
 #include "kitty.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <format>
 

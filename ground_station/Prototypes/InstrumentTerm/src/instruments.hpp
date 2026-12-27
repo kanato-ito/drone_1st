@@ -5,7 +5,7 @@
 #include <string>
 
 #include "cg_types.hpp"
-#include "fake_attitude.hpp"
+#include "fake_flight.hpp"
 
 /// 計器の絵を描く：上に姿勢計、下にヨーの帯。操縦タブ（ControlView.swift）と同じ見た目。
 ///
@@ -30,14 +30,14 @@ public:
     InstrumentPainter();
 
     /// RGBA（1画素4バイト）の置き場所に描く。大きさは width × height_for(width) × 4 バイト。
-    void paint(const Attitude& attitude, int width, std::span<std::uint8_t> rgba) const;
+    void paint(const FlightData& flight, int width, std::span<std::uint8_t> rgba) const;
 
 private:
-    void attitude_indicator(CGContextRef c, const Attitude& a) const;
-    void horizon(CGContextRef c, const Attitude& a) const;
+    void attitude_indicator(CGContextRef c, const FlightData& a) const;
+    void horizon(CGContextRef c, const FlightData& a) const;
     void ladder(CGContextRef c, double horizon_y) const;
     void roll_scale(CGContextRef c) const;
-    void yaw_tape(CGContextRef c, const Attitude& a) const;
+    void yaw_tape(CGContextRef c, const FlightData& a) const;
     void yaw_ticks(CGContextRef c, double yaw_deg) const;
 
     ColorSpace color_space_;

@@ -38,11 +38,12 @@ build/InstrumentTerm --fps 60 --seconds 15 --report /tmp/cpp60.txt
 | --- | --- |
 | `src/main.cpp` | 1コマの流れ、キー、終わり方。まずここから |
 | `src/screen.*` | 文字の部分の組み立て（FTXUI）と、絵の大きさ |
+| `src/big_text.*` | 3行ぶんの大きな数字 |
 | `src/instruments.*` | 計器の絵（姿勢計とヨーの帯） |
 | `src/image_sender.*` | 絵を送る、返事を待つ、古い絵を消す |
 | `src/kitty.*` | 画像の命令の文字列と、返事の読み取り |
 | `src/shared_memory.*`・`src/cg_types.hpp` | 使い終わったら自動で片づける入れ物 |
-| `src/fake_attitude.*`・`src/stats.*`・`src/options.*` | にせのデータ、測定、引数 |
+| `src/fake_flight.*`・`src/stats.*`・`src/options.*` | にせのデータ、測定、引数 |
 
 ## FTXUI と絵を一緒に使うための決まり
 

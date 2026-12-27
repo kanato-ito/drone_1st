@@ -197,7 +197,7 @@ InstrumentPainter::InstrumentPainter()
       small_medium_font_(system_font(10, kMedium)),
       small_bold_font_(system_font(10, kBold)) {}
 
-void InstrumentPainter::paint(const Attitude& attitude, int width, std::span<std::uint8_t> rgba) const {
+void InstrumentPainter::paint(const FlightData& flight, int width, std::span<std::uint8_t> rgba) const {
     const int height = height_for(width);
     const std::size_t bytes_per_row = static_cast<std::size_t>(width) * 4;
     if (rgba.size() < bytes_per_row * static_cast<std::size_t>(height)) {
@@ -213,14 +213,14 @@ void InstrumentPainter::paint(const Attitude& attitude, int width, std::span<std
     CGContextTranslateCTM(c, 0, height);
     CGContextScaleCTM(c, width / kWidth, -height / kHeight);
 
-    attitude_indicator(c, attitude);
+    attitude_indicator(c, flight);
     CGContextTranslateCTM(c, 0, kSide + kGap);
-    yaw_tape(c, attitude);
+    yaw_tape(c, flight);
 }
 
 // ---- 姿勢計 ----
 
-void InstrumentPainter::attitude_indicator(CGContextRef c, const Attitude& a) const {
+void InstrumentPainter::attitude_indicator(CGContextRef c, const FlightData& a) const {
     const CGRect frame = CGRectMake(0, 0, kSide, kSide);
     {
         const SavedState saved(c);
@@ -240,7 +240,7 @@ void InstrumentPainter::attitude_indicator(CGContextRef c, const Attitude& a) co
     CGContextStrokePath(c);
 }
 
-void InstrumentPainter::horizon(CGContextRef c, const Attitude& a) const {
+void InstrumentPainter::horizon(CGContextRef c, const FlightData& a) const {
     // ピッチは + が機首下げ。機首が下がると、境目は上がる（y が小さくなる）
     const double horizon_y = kCenter - a.pitch * kDegrees * kPitchScale;
     const double target_y = kCenter - a.target_pitch * kDegrees * kPitchScale;
@@ -293,7 +293,7 @@ void InstrumentPainter::roll_scale(CGContextRef c) const {
 
 // ---- ヨーの帯 ----
 
-void InstrumentPainter::yaw_tape(CGContextRef c, const Attitude& a) const {
+void InstrumentPainter::yaw_tape(CGContextRef c, const FlightData& a) const {
     const SavedState saved(c);
     const double yaw = a.yaw * kDegrees;
     add_rounded_rect(c, CGRectMake(0, 0, kSide, kTapeHeight), 6);
