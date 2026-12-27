@@ -5,12 +5,14 @@
 
 #include <algorithm>
 #include <chrono>
+#include <ctime>
 #include <ftxui/component/component.hpp>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
 
 #include "clock.hpp"
+#include "param_screen.hpp"
 
 namespace {
 
@@ -71,6 +73,8 @@ void ConsoleApp::tick(ftxui::Loop& loop) {
     link_.update(now);
     state_.view = make_flight_view(link_.state());
     state_.layout = choose_layout(TerminalSize::now(), state_.details);
+    state_.params.update(link_.state(), state_.layout.text_columns >= kSideBySideColumns);
+    state_.drone_host = link_.drone_host();
     state_.splash = splash_.showing(now, needs_attention(link_.state(), state_.view));
     state_.asking_quit = quit_.asking(now) && may_be_flying(link_.state());
 
@@ -104,20 +108,30 @@ void ConsoleApp::hide_image() {
 /// FTXUI から届いたイベント。使ったら true。
 bool ConsoleApp::on_event(const ftxui::Event& event) {
     if (images_.on_event(event)) return true;  // 画像の返事。キーとして扱わない
-    return on_key(event);
+    if (event == ftxui::Event::Custom) return false;  // 毎コマ送っている描き直しの合図。キーではない
+    on_key(event);
+    return true;
 }
 
 /// 終わるキーは Ctrl+C だけ。q などの1文字のキーでは、押し間違えて終わることがあるため。
-bool ConsoleApp::on_key(const ftxui::Event& event) {
+/// Ctrl+C はいつでも効く。文字の入力や確認の間は、ほかのキーをすべてその画面に渡す。
+void ConsoleApp::on_key(const ftxui::Event& event) {
     if (event == ftxui::Event::CtrlC) {
         if (quit_.press(now_ms(), may_be_flying(link_.state()))) app_.Exit();
-    } else if (event == ftxui::Event::Character('1')) {
+    } else if (state_.page_takes_all_keys() || !on_global_key(event)) {
+        on_page_key(event);
+    }
+}
+
+/// どの画面でも同じ動きをするキー。使ったら true。
+bool ConsoleApp::on_global_key(const ftxui::Event& event) {
+    if (event == ftxui::Event::Character('1')) {
         state_.page = Page::flight;
     } else if (event == ftxui::Event::Character('2')) {
         state_.page = Page::params;
     } else if (event == ftxui::Event::Character('3')) {
         state_.page = Page::settings;
-    } else if (event == ftxui::Event::Character('d')) {
+    } else if (event == ftxui::Event::Character('d') && state_.page == Page::flight) {
         state_.details = !state_.details;
     } else if (event == ftxui::Event::Character('r')) {
         toggle_recording();
@@ -128,6 +142,28 @@ bool ConsoleApp::on_key(const ftxui::Event& event) {
         return false;
     }
     return true;
+}
+
+/// 今の画面だけのキー
+void ConsoleApp::on_page_key(const ftxui::Event& event) {
+    if (state_.page == Page::params) {
+        for (const LinkRequest& request : state_.params.on_key(event, link_.state(), std::time(nullptr))) {
+            link_.send(request);
+        }
+    } else if (state_.page == Page::settings) {
+        if (const auto host = state_.settings.on_key(event, link_.state(), link_.drone_host())) set_drone_host(*host);
+    }
+}
+
+/// 機体の IP を変えて、次の起動のために覚える。覚えられなくても、今回は新しい IP を使う。
+void ConsoleApp::set_drone_host(const std::string& host) {
+    link_.set_drone_host(host);
+    try {
+        save_drone_host(settings_path(), host);
+        state_.settings.say(Tone::good, "applied");
+    } catch (const std::exception& e) {
+        state_.settings.say(Tone::danger, std::string("今回だけ使います。") + e.what());
+    }
 }
 
 void ConsoleApp::toggle_recording() {

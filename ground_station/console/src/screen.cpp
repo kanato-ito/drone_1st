@@ -2,6 +2,8 @@
 
 #include "details.hpp"
 #include "flight_panel.hpp"
+#include "param_screen.hpp"
+#include "settings_screen.hpp"
 #include "theme.hpp"
 
 using ftxui::Color;
@@ -101,28 +103,30 @@ Element flight_page(const ScreenState& state, const LinkState& link, const Image
     return vbox(parts);
 }
 
-/// まだ作っていない画面
-Element future_page(const std::string& name) {
-    return vbox({heading(name), text(""), value("次の段階で作ります")});
-}
-
 Element page(const ScreenState& state, const LinkState& link, const ImageCounts& images, ftxui::Box& image_box) {
     switch (state.page) {
         case Page::flight: return flight_page(state, link, images, image_box);
-        case Page::params: return future_page("Params");
-        case Page::settings: return future_page("Settings");
+        case Page::params: return param_screen(state.params, link);
+        case Page::settings: return settings_screen(state.settings, link, state.drone_host);
     }
     return text("");
 }
 
-/// 一番下の行：終わるかの確認、窓が小さいときの知らせ、ふだんはキーの説明
+/// 今の画面だけで使うキー
+Element page_keys(const ScreenState& state, const LinkState& link) {
+    return dim_text(state.page == Page::params ? param_keys(state.params, link) : settings_keys(state.settings));
+}
+
+/// 一番下の行：終わるかの確認、窓が小さいときの知らせ、ふだんはどの画面でも使えるキー
 Element bottom_row(const ScreenState& state) {
     if (state.asking_quit) {
         return colored(" 飛行中です。終わると機体は降下します。もう一度 Ctrl+C で終わります ", Color::Black) |
                ftxui::bgcolor(kOrange) | ftxui::bold;
     }
     if (state.too_small) return colored("ウィンドウが小さくて計器を出せません", kRed);
-    return dim_text("1/2/3: screen | r: record | c: clear estop | d: details | Ctrl+C: quit");
+    if (state.page_takes_all_keys()) return dim_text("Ctrl+C: quit");
+    const std::string details = state.page == Page::flight ? "d: details | " : "";
+    return dim_text("1/2/3: screen | r: record | c: clear estop | " + details + "Ctrl+C: quit");
 }
 
 }  // namespace
@@ -130,13 +134,15 @@ Element bottom_row(const ScreenState& state) {
 Element build_screen(const ScreenState& state, const LinkState& link, const ImageCounts& images,
                      ftxui::Box& image_box) {
     if (state.splash) return logo() | ftxui::center;
-    const Element content = vbox({
+    std::vector<Element> rows = {
         title_row(state),
         lights_row(state.view),
         alert_rows(state.view, state.layout.text_columns),
         text(""),
         page(state, link, images, image_box) | ftxui::flex,
-        bottom_row(state),
-    });
+    };
+    if (state.page != Page::flight) rows.push_back(page_keys(state, link));
+    rows.push_back(bottom_row(state));
+    const Element content = vbox(rows);
     return hbox({text(std::string(kLeftMargin, ' ')), content | ftxui::flex, text(std::string(kRightMargin, ' '))});
 }

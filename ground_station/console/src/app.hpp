@@ -24,7 +24,10 @@ public:
 
 private:
     bool on_event(const ftxui::Event& event);
-    bool on_key(const ftxui::Event& event);
+    void on_key(const ftxui::Event& event);
+    bool on_global_key(const ftxui::Event& event);
+    void on_page_key(const ftxui::Event& event);
+    void set_drone_host(const std::string& host);
     void toggle_recording();
     void tick(ftxui::Loop& loop);
     void send_image();

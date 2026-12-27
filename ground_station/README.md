@@ -2,7 +2,7 @@
 
 Mac で使う操縦アプリです。決定事項は Claude Doc「操縦アプリ 設計メモ」にあります。
 
-- **drone_console**：新しい画面。Ghostty の中で動く C++ のコンソールアプリ。作っている途中で、いまは操縦の画面だけ（[console/README.md](console/README.md)）
+- **drone_console**：新しい画面。Ghostty の中で動く C++ のコンソールアプリ。操縦・パラメータ・設定の画面がある（[console/README.md](console/README.md)）
 - **GroundStation**：前からの画面（Swift）。新しい画面がそろうまで残す。同時に開けるのはどちらか片方だけ。どちらも、起動すると通信係も起動する
 - **GSLink**：通信係。コントローラー（Xbox ワイヤレス コントローラー）を読み、50Hz で操縦の指令を作る。画面とは別のプロセスなので、画面が固まっても止まらない
 - **GSShared**：両方が使う部品（ゲームパッドの値→指令の計算、メッセージ、UDP・TCP、パラメータの表）

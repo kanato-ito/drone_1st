@@ -49,7 +49,15 @@ add_library(console STATIC
     src/link_client.cpp
     src/link_json.cpp
     src/options.cpp
+    src/param_cursor.cpp
+    src/param_edits.cpp
+    src/param_page.cpp
+    src/param_screen.cpp
+    src/param_set.cpp
+    src/param_table.cpp
     src/screen.cpp
+    src/settings_page.cpp
+    src/settings_screen.cpp
     src/shared_memory.cpp
     src/udp_socket.cpp)
 target_include_directories(console PUBLIC src)
@@ -71,6 +79,7 @@ enable_testing()
 add_executable(console_tests
     tests/main.cpp
     tests/test_link.cpp
+    tests/test_params.cpp
     tests/test_screen.cpp
     tests/test_terminal.cpp
     tests/test_view.cpp)

@@ -1,0 +1,1 @@
+{"params":{"_0":{"queued":3,"entries":[20,{"value":0.8,"pending":false,"lastWrite":{"resultCode":1,"serial":7,"requested":0.9}},21,{"pending":false,"lastWrite":{"serial":8,"requested":1.5,"message":"接続が切れたので送っていません"}},150,{"readError":"拒否：範囲外か、条件に合いません","pending":false}],"host":"127.0.0.1","connection":{"connecting":{}},"droneRebooted":true,"inFlight":0}}}

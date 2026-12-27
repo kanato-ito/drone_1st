@@ -6,7 +6,10 @@
 #include "flight_view.hpp"
 #include "image_sender.hpp"
 #include "layout.hpp"
+#include "files.hpp"
 #include "link_client.hpp"
+#include "param_page.hpp"
+#include "settings_page.hpp"
 
 /// 数字キーで切り替える画面
 enum class Page { flight = 1, params = 2, settings = 3 };
@@ -20,6 +23,15 @@ struct ScreenState {
     bool too_small = false;    ///< 窓が小さくて、絵の場所が足りない
     Layout layout;
     FlightView view;
+    ParamPage params{param_sets_path()};
+    SettingsPage settings;
+    std::string drone_host;  ///< 覚えている機体の IP（空なら送らない）
+
+    /// 今の画面が、すべてのキーを受けるか（文字の入力中など）
+    bool page_takes_all_keys() const {
+        return (page == Page::params && params.takes_all_keys()) ||
+               (page == Page::settings && settings.takes_all_keys());
+    }
 
     bool shows_instruments() const { return page == Page::flight && !splash && layout.instruments; }
 };

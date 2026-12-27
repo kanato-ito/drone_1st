@@ -35,6 +35,92 @@ final class LinkSampleTests: XCTestCase {
         var failed = ParamStatus()
         failed.connection = .failed("つながりません")
         try check("params_failed", UIMessage.params(failed))
+
+        // 機体が再起動したあと。拒否・返事なし・読めない項目を1つずつ入れる
+        var rebooted = ParamStatus()
+        rebooted.connection = .connecting
+        rebooted.host = "127.0.0.1"
+        rebooted.droneRebooted = true
+        rebooted.queued = 3
+        var rejected = ParamEntry()
+        rejected.value = 0.8
+        rejected.lastWrite = ParamWriteResult(requested: 0.9, resultCode: 1, serial: 7)
+        var lost = ParamEntry()
+        lost.lastWrite = ParamWriteResult(requested: 1.5, message: "接続が切れたので送っていません", serial: 8)
+        var broken = ParamEntry()
+        broken.readError = "拒否：範囲外か、条件に合いません"
+        rebooted.entries = [20: rejected, 21: lost, 150: broken]
+        try check("params_rebooted", UIMessage.params(rebooted))
+    }
+
+    /// 項目の表。C++ は同じ表を手で書いているので、番号・名前・型・既定値・単位と、条件の境目での判定を突き合わせる。
+    func testParamTable() throws {
+        let sample = TableSample(
+            items: ParamTable.all.map { def in
+                TableSample.Item(id: def.id, key: def.key, kind: def.kind, defaultValue: def.defaultValue, unit: def.unit,
+                                 accepted: Self.probes.filter { def.accepts($0) },
+                                 refused: Self.probes.filter { !def.accepts($0) })
+            },
+            sets: Self.relationProbes().map { changes in
+                var values = ParamTable.defaults
+                for c in changes { values[c.id] = c.value }
+                return TableSample.Changes(changes: changes, valid: ParamTable.isValid(values))
+            })
+        try check("param_table", sample)
+    }
+
+    private struct TableSample: Codable {
+        struct Item: Codable {
+            var id: UInt16
+            var key: String
+            var kind: ParamKind
+            var defaultValue: Float
+            var unit: String
+            var accepted: [Float]
+            var refused: [Float]
+        }
+        /// 既定値から changes だけ変えた組が、機体の条件（項目どうしの条件も）を満たすか
+        struct Changes: Codable {
+            var changes: [ParamWrite]
+            var valid: Bool
+        }
+        var items: [Item]
+        var sets: [Changes]
+    }
+
+    /// 条件の境目と、そのすぐ隣の値
+    private static let probes: [Float] = {
+        let edges: [Float] = [0, 1, 20, 100, 1000, .pi, 65_535]
+        let near = edges.flatMap { [$0.nextDown, $0, $0.nextUp] }
+        return near + [-1, 0.5, 1.5, 2, 19, 21, 99, 101, 999, 1001, 65_534, 65_536, 4_294_967_040, 4_294_967_296]
+    }()
+
+    /// 項目どうしの条件の境目：等しい・すぐ下・すぐ上
+    private static func relationProbes() -> [[ParamWrite]] {
+        var pairs: [(UInt16, UInt16)] = [(100, 101), (125, 124), (125, 120), (120, 124)]
+        for rate in [false, true] {
+            for axis in 0..<3 {
+                pairs.append((ParamTable.pidID(rate: rate, axis: axis, term: 3), ParamTable.pidID(rate: rate, axis: axis, term: 4)))
+            }
+        }
+        return [[]] + pairs.flatMap { small, large -> [[ParamWrite]] in
+            let limit = ParamTable.defaults[large]!
+            return [limit.nextDown, limit, limit.nextUp].map { [ParamWrite(id: small, value: $0)] }
+        }
+    }
+
+    /// 保存した値の組。Swift が書いたものを C++ が、C++ が書いたもの（param_set_cpp）を Swift が読めること。
+    func testParamSet() throws {
+        let set = ParamSet(name: "試験台1", savedAt: Date(timeIntervalSince1970: 1_700_000_000), items: [
+            .init(id: 20, key: "pid.rate[roll].kp", value: 0.9),
+            .init(id: 102, key: "safety.comm_timeout_ms", value: 500),
+        ])
+        let url = folder.appendingPathComponent("param_set.json")
+        if ProcessInfo.processInfo.environment["UPDATE_LINK_SAMPLES"] != nil {
+            try set.encoded().write(to: url)
+        }
+        XCTAssertEqual(try ParamSet.decode(Data(contentsOf: url)), set)
+        XCTAssertEqual(try ParamSet.decode(Data(contentsOf: folder.appendingPathComponent("param_set_cpp.json"))), set)
     }
 
     func testRequests() throws {
@@ -44,6 +130,9 @@ final class LinkSampleTests: XCTestCase {
         try check("request_start_recording", LinkRequest.startRecording)
         try check("request_stop_recording", LinkRequest.stopRecording)
         try check("request_exit_with_screen", LinkRequest.exitWithScreen(pid: 1234))
+        try check("request_read_params", LinkRequest.readParams([]))
+        try check("request_write_params", LinkRequest.writeParams([ParamWrite(id: 20, value: 0.9), ParamWrite(id: 102, value: 400)]))
+        try check("request_acknowledge_reboot", LinkRequest.acknowledgeReboot)
     }
 
     /// 飛行中・記録中・コントローラーあり

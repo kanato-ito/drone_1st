@@ -13,7 +13,8 @@
 struct LinkState {
     std::optional<LinkStatus> status;    ///< 最後に届いた状態
     std::optional<double> status_age_s;  ///< それが届いてからの時間
-    ParamValues params;
+    std::optional<ParamStatus> params;   ///< 最後に届いた、パラメータの様子
+    std::optional<double> params_age_s;  ///< それが届いてからの時間
     std::uint64_t missed = 0;      ///< 通し番号の飛びから数えた、取りこぼした状態の数
     std::uint64_t unreadable = 0;  ///< 読めなかった知らせの数
     std::string problem;           ///< 通信係を起動できないときの理由（無ければ空）
@@ -32,6 +33,10 @@ public:
     void update(double now_ms);
 
     void send(const LinkRequest& request) const;
+
+    /// 機体の IP を変える。空なら、機体へは何も送らない。
+    void set_drone_host(const std::string& host);
+    const std::string& drone_host() const { return drone_host_; }
 
     /// 通信係を終わらせる。指示で終わらなければ、自分が起動したものだけ止める。
     void stop();
@@ -53,6 +58,7 @@ private:
     std::string drone_host_;
     LinkState state_;
     std::optional<double> received_ms_;
+    std::optional<double> params_received_ms_;
     std::optional<double> last_second_ms_;
     std::optional<double> last_host_check_ms_;
 };

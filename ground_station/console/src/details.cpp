@@ -1,9 +1,9 @@
 #include "details.hpp"
 
-#include <cstdlib>
 #include <format>
 #include <numbers>
 
+#include "files.hpp"
 #include "theme.hpp"
 
 using ftxui::Element;
@@ -43,13 +43,6 @@ Element flags_row(const LinkStatus& s) {
 Element sticks_row(const Sticks& p) {
     return row("Sticks", value(std::format("L x {:+.2f} y {:+.2f}   R x {:+.2f} y {:+.2f}   (raw)", p.left_x, p.left_y,
                                            p.right_x, p.right_y)));
-}
-
-/// ホームフォルダを ~ に縮める。
-std::string short_path(const std::string& path) {
-    const char* home = std::getenv("HOME");
-    if (home == nullptr || !path.starts_with(home)) return path;
-    return "~" + path.substr(std::string(home).size());
 }
 
 Element recording_row(const Recording& r) {

@@ -56,10 +56,19 @@ struct FlightView {
     bool estop = false;             ///< 非常停止（理由と警告の行を赤くする）
 };
 
+/// 機体の IP が決まっていないときの知らせ（上の警告の行と Params の画面で使う）
+inline constexpr const char* kNoDroneHost = "機体の IP が未設定です（3 の画面で入れます）";
+
 FlightView make_flight_view(const LinkState& link);
 
 /// 最後に分かった状態が、飛行か非常時降下か。ログが古くて今の状態が分からないときも、最後の値で答える。
 bool may_be_flying(const LinkState& link);
+
+/// 設定の接続が、今の機体とつながっているか。知らせが途切れていれば、つながっていないとみなす。
+bool params_connected(const LinkState& link);
+
+/// パラメータを今変えられない理由（日本語）。変えてよければ空。
+std::string param_change_blocker(const LinkState& link);
 
 /// 起動してすぐのロゴをやめて、すぐ見せるべきか：非常停止・飛行中かもしれない・通信係を起動できない
 bool needs_attention(const LinkState& link, const FlightView& view);

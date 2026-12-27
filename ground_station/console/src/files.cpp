@@ -41,12 +41,21 @@ fs::path settings_path() { return home() / "Library/Application Support/drone_co
 
 fs::path helper_log_path() { return home() / "Library/Logs/drone_console/gslink.log"; }
 
+fs::path param_sets_path() { return home() / "Documents/drone_params"; }
+
+fs::path flight_logs_path() { return home() / "Documents/drone_logs"; }
+
+std::string short_path(const std::string& path) {
+    const std::string start = home().string() + "/";
+    return path.starts_with(start) ? "~/" + path.substr(start.size()) : path;
+}
+
 std::string load_drone_host(const fs::path& file) {
     const json settings = read_settings(file);
     const auto found = settings.find(kHostKey);
     if (found == settings.end() || !found->is_string()) return kDefaultHost;
     const auto host = found->get<std::string>();
-    return is_ipv4(host) ? host : kDefaultHost;
+    return host.empty() || is_ipv4(host) ? host : kDefaultHost;
 }
 
 void save_drone_host(const fs::path& file, const std::string& host) {

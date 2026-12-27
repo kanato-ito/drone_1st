@@ -15,5 +15,6 @@ LinkState state_from(const std::string& status_name);
 
 void test_link();
 void test_view();
+void test_params();
 void test_screen();
 void test_terminal();

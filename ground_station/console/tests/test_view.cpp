@@ -81,6 +81,24 @@ void test_estop() {
     check(has_alert(view, "コントローラーがつながっていません") && !view.throttle, "コントローラーが無い");
 }
 
+/// 再起動の知らせは「見た」まで残るので、飛行中の通信断より後ろに出す。
+void test_reboot_comes_last() {
+    LinkState link = state_from("status_flight");
+    link.params = ParamStatus{};
+    link.params->drone_rebooted = true;
+    link.status->drone.last_log_age_s = 0.5;
+    link.status->controller_connected = false;
+    const std::vector<TonedText> alerts = make_flight_view(link).alerts;
+    check(alerts.front().text.find("機体からのログが 0.5 秒届いていません") != std::string::npos &&
+              alerts.back().text == "機体が再起動し、パラメータは既定値に戻っています",
+          "飛行中に通信断と再起動が重なったら、通信断が先");
+    link.status_age_s = 0.5;
+    check(make_flight_view(link).alerts.front().text.find("通信係から 0.5 秒") != std::string::npos,
+          "通信係が途切れたときも、再起動の知らせより先");
+    link = state_from("status_empty");
+    check(has_alert(make_flight_view(link), kNoDroneHost), "IP が未設定なら、入れる画面を知らせる");
+}
+
 void test_not_recording() {
     LinkState link = state_from("status_flight");
     link.status->recording = {};
@@ -91,10 +109,13 @@ void test_not_recording() {
     check(!has_alert(make_flight_view(link), "記録していません"), "待機では知らせない");
 }
 
-void test_params() {
+void test_limits() {
     LinkState link = state_from("status_flight");
     check(make_flight_view(link).limits.duty_max == 0.6, "パラメータが読めるまでは既定値");
-    link.params = {{53, 0.5}, {100, 0.4}, {101, 0.9}, {106, 0.1}, {120, 3.95}};
+    link.params = ParamStatus{};
+    for (const auto& [id, value] : ParamValues{{53, 0.5F}, {100, 0.4F}, {101, 0.9F}, {106, 0.1F}, {120, 3.95F}}) {
+        link.params->entries[id].value = value;
+    }
     const FlightView view = make_flight_view(link);
     const Limits& l = view.limits;
     check(l.duty_max == 0.5 && l.takeover_tilt == 0.4 && l.estop_tilt == 0.9 && l.arm_throttle == 0.1,
@@ -175,8 +196,9 @@ void test_view() {
     test_old_log();
     test_helper_lost();
     test_estop();
+    test_reboot_comes_last();
     test_not_recording();
-    test_params();
+    test_limits();
     test_unknown_numbers();
     test_quit();
     test_splash();

@@ -33,6 +33,7 @@ LinkState state_from(const std::string& status_name) {
 int main() {
     test_link();
     test_view();
+    test_params();
     test_screen();
     test_terminal();
     std::cout << (failures == 0 ? "ALL PASS\n" : "FAIL\n");
