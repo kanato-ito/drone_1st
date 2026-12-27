@@ -6,8 +6,9 @@
 
 #include "link_client.hpp"
 
-/// コントローラーでできる画面の操作。送信・上書き・読み込みなど、取り返しにくい操作は入れない。
-enum class PadAction { next_page, up, down, left, right, decrease, increase };
+/// コントローラーでできる画面の操作。
+/// submit（A）は、変更の確認を出す・確認中なら送る。cancel（X）は、確認をやめる。保存・上書き・読み込みは入れない。
+enum class PadAction { next_page, up, down, left, right, decrease, increase, submit, cancel };
 
 /// ある瞬間のコントローラー
 struct PadState {
@@ -28,7 +29,7 @@ public:
     std::vector<PadAction> update(const std::optional<PadState>& pad, double now_ms);
 
 private:
-    static constexpr std::size_t kButtons = 7;  ///< PadAction の数。番号は PadAction と同じ
+    static constexpr std::size_t kButtons = 9;  ///< PadAction の数。番号は PadAction と同じ
 
     struct Button {
         bool down = false;

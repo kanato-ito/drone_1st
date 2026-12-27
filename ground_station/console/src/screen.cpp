@@ -131,12 +131,13 @@ Element bottom_row(const ScreenState& state) {
 
 }  // namespace
 
-void ScreenState::on_pad(PadAction action, const LinkState& link) {
+std::vector<LinkRequest> ScreenState::on_pad(PadAction action, const LinkState& link, double now_ms) {
     if (action != PadAction::next_page) {
-        if (page == Page::params) params.on_pad(action, link);
+        if (page == Page::params) return params.on_pad(action, link, now_ms);
     } else if (!page_takes_all_keys()) {
         page = page == Page::flight ? Page::params : page == Page::params ? Page::settings : Page::flight;
     }
+    return {};
 }
 
 Element build_screen(const ScreenState& state, const LinkState& link, const ImageCounts& images,

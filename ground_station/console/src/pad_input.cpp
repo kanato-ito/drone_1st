@@ -12,6 +12,11 @@ constexpr double kTriggerRelease = 0.3;   ///< これを下回ったら、離し
 
 constexpr std::array kDirections = {PadAction::up, PadAction::down, PadAction::left, PadAction::right};
 
+/// 押し続けると、くり返すか
+bool can_repeat(PadAction a) {
+    return std::ranges::find(kDirections, a) != kDirections.end() || a == PadAction::decrease || a == PadAction::increase;
+}
+
 bool trigger_down(double pull, bool was_down) { return was_down ? pull >= kTriggerRelease : pull > kTriggerPress; }
 
 }  // namespace
@@ -41,7 +46,7 @@ std::vector<PadAction> PadInput::update(const std::optional<PadState>& pad, doub
         const auto action = static_cast<PadAction>(i);
         if (!b.down || b.ignored) continue;
         const bool pressed = !before[i].down;
-        const bool repeats = action != PadAction::next_page && now_ms >= b.next_ms;
+        const bool repeats = can_repeat(action) && now_ms >= b.next_ms;
         if (!pressed && !repeats) continue;
         b.next_ms = now_ms + (pressed ? kRepeatDelayMs : kRepeatIntervalMs);
         actions.push_back(action);
@@ -59,6 +64,8 @@ void PadInput::read(const ScreenButtons& now) {
     at(PadAction::down).down = now.dpad_down;
     at(PadAction::left).down = now.dpad_left;
     at(PadAction::right).down = now.dpad_right;
+    at(PadAction::submit).down = now.a;
+    at(PadAction::cancel).down = now.x;
     at(PadAction::decrease).down = trigger_down(now.left_trigger, at(PadAction::decrease).down);
     at(PadAction::increase).down = trigger_down(now.right_trigger, at(PadAction::increase).down);
     for (Button& b : buttons_) b.ignored = b.ignored && b.down;

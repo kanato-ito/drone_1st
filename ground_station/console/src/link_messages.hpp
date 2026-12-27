@@ -64,13 +64,19 @@ struct Sticks {
     double right_y = 0;
 };
 
-/// コントローラーのうち、画面の操作に使うボタン。操縦のボタン（A/B/X/Y/LB）は、重ねて使わないように入れていない。
+/// コントローラーのうち、画面の操作に使うボタン。操縦のボタンとは重ねない。
+/// - A は、通信係が画面に渡した分だけ（その間、アームには使われない）。
+/// - X だけは重ねてよい。機体へもディスアームが送られるが、確認を出せる STANDBY では何も起きず、
+///   もし飛行中に確認が残っていても、ディスアームが効くほうが安全なため。
+/// - B（非常停止）は、画面では使わない。
 struct ScreenButtons {
     bool right_shoulder = false;
     bool dpad_up = false;
     bool dpad_down = false;
     bool dpad_left = false;
     bool dpad_right = false;
+    bool a = false;
+    bool x = false;
     double left_trigger = 0;  ///< 引き具合。0〜1
     double right_trigger = 0;
 };
@@ -156,6 +162,10 @@ struct ClearEstop {};
 struct SetDroneHost {
     std::string host;
 };
+/// A を画面の「決定」に使うか
+struct UseAForScreen {
+    bool on = false;
+};
 struct StartRecording {};
 struct StopRecording {};
 /// 読む。空なら全部
@@ -175,4 +185,5 @@ struct ExitWithScreen {
 
 using LinkRequest = std::variant<request::Shutdown, request::ClearEstop, request::SetDroneHost,
                                  request::StartRecording, request::StopRecording, request::ExitWithScreen,
-                                 request::ReadParams, request::WriteParams, request::AcknowledgeReboot>;
+                                 request::ReadParams, request::WriteParams, request::AcknowledgeReboot,
+                                 request::UseAForScreen>;

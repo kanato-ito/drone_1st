@@ -58,7 +58,7 @@ Element state_row(const LinkState& link) {
     if (!blocker.empty()) return colored(blocker, kOrange);
     return hbox({colored("ready to change", kGreen), text("   "), text("    ") | ftxui::bgcolor(kField),
                  dim_text(" editable"),
-                 dim_text(pad_state(link) ? "   RB: next tab  D-pad: move  LT/RT: -/+" : "")});
+                 dim_text(pad_state(link) ? "   RB:tab D-pad:move LT/RT:-/+ A:review/send" : "") | ftxui::xflex_shrink});
 }
 
 // ---- 1つの欄 ----
@@ -280,9 +280,10 @@ Element param_screen(const ParamPage& page, const LinkState& link) {
 }
 
 std::string param_keys(const ParamPage& page, const LinkState& link) {
+    const std::string confirm_pad = pad_state(link) ? " | A: send  X: cancel" : "";
     switch (page.mode()) {
         case ParamPage::Mode::input: return "Enter: set | Esc: cancel";
-        case ParamPage::Mode::confirm: return "Enter: send | Esc: cancel | Up/Down: scroll";
+        case ParamPage::Mode::confirm: return "Enter: send | Esc: cancel | Up/Down: scroll" + confirm_pad;
         case ParamPage::Mode::save_name: return "Enter: save | Esc: cancel";
         case ParamPage::Mode::overwrite: return "Enter: overwrite | Esc: back to name";
         case ParamPage::Mode::choose_set: return "Enter: open | Esc: cancel | Up/Down: choose";

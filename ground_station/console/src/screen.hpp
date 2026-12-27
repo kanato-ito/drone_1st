@@ -34,8 +34,11 @@ struct ScreenState {
                (page == Page::settings && settings.takes_all_keys());
     }
 
-    /// コントローラーの操作。画面の切り替えはどの画面でも、ほかは Params だけで効く。
-    void on_pad(PadAction action, const LinkState& link);
+    /// A を「決定」に使う画面か。使う間は、通信係が A をアームに使わない。
+    bool uses_a_button() const { return page == Page::params; }
+
+    /// コントローラーの操作。画面の切り替えはどの画面でも、ほかは Params だけで効く。機体へ送るものがあれば返す。
+    std::vector<LinkRequest> on_pad(PadAction action, const LinkState& link, double now_ms);
 
     bool shows_instruments() const { return page == Page::flight && !splash && layout.instruments; }
 };

@@ -54,6 +54,8 @@ void test_press() {
     once([](ScreenButtons& b) { b.dpad_right = true; }, right, "十字キー右");
     once([](ScreenButtons& b) { b.left_trigger = 1; }, decrease, "LT");
     once([](ScreenButtons& b) { b.right_trigger = 1; }, increase, "RT");
+    once([](ScreenButtons& b) { b.a = true; }, submit, "A");
+    once([](ScreenButtons& b) { b.x = true; }, cancel, "X");
 }
 
 void test_repeat() {
@@ -67,6 +69,12 @@ void test_repeat() {
     p.release();
     p.buttons.right_shoulder = true;
     check(p.hold(2000) == 1, "RB はくり返さない");
+    p.release();
+    p.buttons.a = true;
+    check(p.hold(2000) == 1, "A は押したままでもくり返さない（押し直しが要る）");
+    p.release();
+    p.buttons.x = true;
+    check(p.hold(2000) == 1, "X はくり返さない");
 }
 
 void test_trigger_threshold() {
@@ -107,7 +115,7 @@ void test_interrupted() {
     PadInput fresh;
     ScreenButtons held;
     held.right_trigger = 1;
-    held.right_shoulder = true;
+    held.right_shoulder = held.a = true;
     check(fresh.update(PadState{held, 0}, 0).empty() && fresh.update(PadState{held, 0}, 1000).empty(),
           "起動したときに押されていたボタンは、離すまで効かない");
     Pad p;
@@ -143,14 +151,19 @@ LinkState standby_link() {
 void test_pages() {
     const LinkState link = standby_link();
     ScreenState s;
+    for (const Page page : {Page::flight, Page::params, Page::settings}) {
+        s.page = page;
+        check(s.uses_a_button() == (page == Page::params), "A を画面で使うのは Params だけ");
+    }
+    s.page = Page::flight;
     const auto next = [&] {
-        s.on_pad(next_page, link);
+        s.on_pad(next_page, link, 0);
         return s.page;
     };
     check(next() == Page::params && next() == Page::settings && next() == Page::flight, "RB で画面を順に切り替える");
-    for (const PadAction a : {up, down, left, right, decrease, increase}) s.on_pad(a, link);
+    for (const PadAction a : {up, down, left, right, decrease, increase, submit, cancel}) s.on_pad(a, link, 0);
     s.page = Page::settings;
-    for (const PadAction a : {up, down, left, right, decrease, increase}) s.on_pad(a, link);
+    for (const PadAction a : {up, down, left, right, decrease, increase, submit, cancel}) s.on_pad(a, link, 0);
     check(s.params.selected().id == 1 && s.params.edits().changes(link.params->entries).empty() && !s.settings.editing(),
           "Flight と Settings では、RB だけが効く");
     s.settings.on_key(Event::Return, link, "127.0.0.1");
@@ -163,23 +176,113 @@ void test_params_page() {
     ScreenState s;
     s.page = Page::params;
     const auto text = [&](std::uint16_t id) { return s.params.edits().text(*find_param(id), link.params->entries); };
-    s.on_pad(right, link);
-    s.on_pad(down, link);
+    s.on_pad(right, link, 0);
+    s.on_pad(down, link, 0);
     check(s.params.selected().id == 8, "十字キーで欄を選ぶ");
-    s.on_pad(left, link);
-    s.on_pad(left, link);
+    s.on_pad(left, link, 0);
+    s.on_pad(left, link, 0);
     check(s.params.selected().id == 32, "行をまたぐのも、矢印キーと同じ");
-    s.on_pad(increase, link);
+    s.on_pad(increase, link, 0);
     const std::string more = text(32);
-    s.on_pad(decrease, link);
+    s.on_pad(decrease, link, 0);
     check(more == "0.55" && text(32) == "0.5", "RT / LT で刻みずつ増減する");
     link.status->drone.latest->state = 3;
-    s.on_pad(increase, link);
+    s.on_pad(increase, link, 0);
     check(text(32) == "0.5" && s.params.notice().text.find("変更できません") != std::string::npos,
           "STANDBY でなければ変わらず、理由が出る");
 }
 
-/// どの場面でも、コントローラーだけでは送信・上書き・読み込みが起きない。
+/// Params で値を1つ変え、確認を 1000ms に出したところ
+struct Sending {
+    LinkState link = standby_link();
+    ScreenState s;
+
+    explicit Sending(bool by_keyboard = false) {
+        s.page = Page::params;
+        s.on_pad(increase, link, 0);
+        if (by_keyboard) {
+            s.params.on_key(Event::Character('s'), link, 0);
+        } else {
+            s.on_pad(submit, link, 1000);
+        }
+        s.params.update(link, true, 1000);
+    }
+    bool confirming() const { return s.params.mode() == ParamPage::Mode::confirm; }
+    std::vector<LinkRequest> press_a(double now_ms) { return s.on_pad(submit, link, now_ms); }
+};
+
+void test_send() {
+    for (const bool by_keyboard : {false, true}) {
+        const std::string opened = by_keyboard ? "s で出した確認：" : "A で出した確認：";
+        Sending t(by_keyboard);
+        check(t.confirming() && t.press_a(1499).empty() && t.confirming(), opened + "0.5 秒以内の A は無視する");
+        const auto sent = t.press_a(1500);
+        const auto* write = sent.size() == 1 ? std::get_if<request::WriteParams>(&sent[0]) : nullptr;
+        check(write && write->writes.size() == 1 && write->writes[0].id == 1 && write->writes[0].value == 4.1F && !t.confirming(),
+              opened + "もう一度 A で、確認した値だけを送る");
+        check(t.press_a(3000).empty(), opened + "送ったあとの A では、重ねて送らない");
+    }
+    Sending same_frame;
+    same_frame.s.on_pad(cancel, same_frame.link, 9000);
+    check(!same_frame.confirming() && same_frame.s.params.edits().text(*find_param(1), same_frame.link.params->entries) == "4.1",
+          "X は確認をやめる。変えた値は残る");
+    check(same_frame.s.on_pad(cancel, same_frame.link, 9000).empty() &&
+              same_frame.s.params.edits().text(*find_param(1), same_frame.link.params->entries) == "4.1",
+          "確認中でなければ、X は何もしない");
+    check(same_frame.press_a(9001).empty() && same_frame.press_a(9002).empty() && same_frame.confirming(),
+          "確認を出し直したら、0.5 秒も数え直す");
+
+    // 押しっぱなし：ボタンの読み取りから通しで
+    Sending held;
+    held.s.on_pad(cancel, held.link, 1000);
+    Pad p;
+    p.now = 2000;
+    p.buttons.a = true;
+    std::size_t sent = 0;
+    for (int i = 0; i < 100; ++i) {
+        for (const PadAction a : p.frame()) sent += held.s.on_pad(a, held.link, p.now).size();
+        held.s.params.update(held.link, true, p.now);
+    }
+    check(sent == 0 && held.confirming(), "A を押しっぱなしにしても、確認が出るだけで送らない");
+    p.release();
+    p.buttons.a = true;
+    for (const PadAction a : p.frame()) sent += held.s.on_pad(a, held.link, p.now).size();
+    check(sent == 1, "離して押し直せば送る");
+}
+
+void test_send_is_checked_again() {
+    for (const DroneState state : {DroneState::wait_comm, DroneState::flight, DroneState::descent, DroneState::estop}) {
+        Sending t;
+        t.link.status->drone.latest->state = static_cast<std::uint8_t>(state);
+        const std::string name = "状態 " + std::to_string(static_cast<int>(state));
+        check(t.press_a(5000).empty() && t.s.params.notice().text.find("変更できません") != std::string::npos,
+              name + "：確認中に変わったら、A で送らない");
+        check(t.press_a(6000).empty() && !t.confirming(), name + "：確認も出さない");
+    }
+    Sending changed;
+    changed.link.params->entries[1].value = 3;
+    check(changed.press_a(5000).empty() && changed.s.params.notice().text.find("機体の値が変わりました") != std::string::npos,
+          "確認中に機体の値が変わったら、A で送らない");
+    Sending lost;
+    lost.link.params_age_s = 10;
+    check(lost.press_a(5000).empty(), "設定の接続が切れたら、A で送らない");
+
+    Sending invalid;
+    invalid.s.on_pad(cancel, invalid.link, 1000);
+    invalid.s.params.on_key(Event::Return, invalid.link, 0);
+    for (const char c : std::string("-1")) invalid.s.params.on_key(Event::Character(c), invalid.link, 0);
+    invalid.s.params.on_key(Event::Return, invalid.link, 0);
+    check(invalid.press_a(5000).empty() && !invalid.confirming(), "条件に合わない値があれば、確認を出さない");
+    LinkState link = standby_link();
+    ScreenState none;
+    none.page = Page::params;
+    check(none.on_pad(submit, link, 0).empty() && none.params.mode() == ParamPage::Mode::browse, "変更が無ければ、確認を出さない");
+    Sending elsewhere;
+    elsewhere.s.page = Page::flight;
+    check(elsewhere.press_a(5000).empty(), "ほかの画面では、A で送らない");
+}
+
+/// 入力中・上書きの確認中・組の一覧では、コントローラーで何も決まらない。
 void test_no_risky_path(const fs::path& folder) {
     const LinkState link = standby_link();
     const auto page_in = [&](const std::string& keys) {
@@ -189,9 +292,12 @@ void test_no_risky_path(const fs::path& folder) {
         for (const char c : keys) s.params.on_key(c == '\n' ? Event::Return : Event::Character(c), link, 0);
         return s;
     };
+    std::size_t requests = 0;
     const auto press_all = [&](ScreenState& s) {
         for (int i = 0; i < 3; ++i) {
-            for (const PadAction a : {next_page, up, left, right, decrease, increase, down}) s.on_pad(a, link);
+            for (const PadAction a : {next_page, up, left, right, decrease, increase, submit, cancel, down}) {
+                requests += s.on_pad(a, link, 1e6).size();
+            }
         }
     };
     using Mode = ParamPage::Mode;
@@ -213,11 +319,11 @@ void test_no_risky_path(const fs::path& folder) {
     const auto written = fs::last_write_time(folder / "x.json");
     stays("wx\n", Mode::overwrite, "上書きの確認中");
     check(fs::last_write_time(folder / "x.json") == written, "上書きもされない");
-    check(stays("+s", Mode::confirm, "送る前の確認").params.confirming().size() == 1, "確認の中身も変わらない");
     ScreenState choose = stays("o", Mode::choose_set, "組の一覧");
     check(choose.params.list_row() == 1, "一覧では、十字キーの下で行を送る");
-    choose.on_pad(up, link);
+    choose.on_pad(up, link, 0);
     check(choose.params.list_row() == 0, "一覧では、十字キーの上で行を戻す");
+    check(requests == 0, "この間、機体へは何も送らない");
 }
 
 }  // namespace
@@ -230,6 +336,8 @@ void test_pad() {
     test_interrupted();
     test_pages();
     test_params_page();
+    test_send();
+    test_send_is_checked_again();
     const fs::path folder = fs::temp_directory_path() / ("drone_console_pad_" + std::to_string(getpid()));
     test_no_risky_path(folder);
     fs::remove_all(folder);

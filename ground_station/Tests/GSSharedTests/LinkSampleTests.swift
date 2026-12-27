@@ -127,6 +127,7 @@ final class LinkSampleTests: XCTestCase {
         try check("request_shutdown", LinkRequest.shutdown)
         try check("request_clear_estop", LinkRequest.clearEstop)
         try check("request_set_drone_host", LinkRequest.setDroneHost("192.168.1.50"))
+        try check("request_use_a_for_screen", LinkRequest.useAForScreen(true))
         try check("request_start_recording", LinkRequest.startRecording)
         try check("request_stop_recording", LinkRequest.stopRecording)
         try check("request_exit_with_screen", LinkRequest.exitWithScreen(pid: 1234))
@@ -148,6 +149,8 @@ final class LinkSampleTests: XCTestCase {
         s.pad.buttonA = true
         s.pad.rightShoulder = true
         s.pad.dpadLeft = true
+        s.pad.buttonX = true
+        s.screenButtonA = true
         s.pad.leftTrigger = 0.25
         s.pad.rightTrigger = 0.75
         var c = ControlCommand()

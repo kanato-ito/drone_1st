@@ -309,7 +309,7 @@ struct Typist {
 
     std::vector<LinkRequest> press(const Event& key) {
         auto requests = page.on_key(key, link, kNow);
-        page.update(link, true);
+        page.update(link, true, 0);
         return requests;
     }
     std::vector<LinkRequest> type(const std::string& keys) {
@@ -364,7 +364,7 @@ void test_blocked_keys(const fs::path& folder) {
     t.type("+");
     check(t.page.edits().empty() && t.says("FLIGHT"), "飛行中は +/- が効かない");
     t.link = ready_link();
-    t.page.update(t.link, true);
+    t.page.update(t.link, true, 0);
     check(t.page.notice().text.empty(), "変えられるようになったら、「変更できません」の知らせは消える");
     t.press(Event::Return);
     t.type("5");
@@ -545,7 +545,7 @@ ScreenState params_state(int columns, int rows, const LinkState& link, const fs:
     ScreenState state = make_screen_state(columns, rows, link);
     state.page = Page::params;
     state.params = ParamPage(folder);
-    state.params.update(link, columns >= 80);
+    state.params.update(link, columns >= 80, 0);
     return state;
 }
 
@@ -558,6 +558,7 @@ void test_params_screen(const fs::path& folder) {
         const std::string name = std::format("Params {}×{}：", columns, rows);
         const std::string top = joined(columns, rows, state, link);
         check(has(top, always) && has(top, {"PID angle", "out_limit", "pid.angle[roll].kp", "ID 1"}), name + "表と説明");
+        if (columns >= 80) check(has(top, {"editable   RB:tab D-pad:move LT/RT:-/+ A:review/send"}), name + "コントローラーの説明");
         const std::string titles = top.substr(top.find("PID angle"), 60);  // 同じ行に2つの見出しがあるか
         check((titles.find("PID rate") != std::string::npos) == (columns >= 80), name + "幅があれば左右に並べる");
         for (int i = 0; i < 100; ++i) state.params.on_key(Event::ArrowDown, link, kNow);
@@ -609,7 +610,7 @@ void test_selected_cell(const fs::path& folder) {
     ScreenState state = params_state(80, 24, link, folder);
     const auto press = [&](const Event& key) {
         state.params.on_key(key, link, kNow);
-        state.params.update(link, true);
+        state.params.update(link, true, 0);
     };
     check(text_on(state, link, theme::kSelected) == "      4", "選んでいる欄は、欄の幅いっぱいを強い色で塗る");
     press(Event::Return);
@@ -645,6 +646,7 @@ void test_confirm_screen(const fs::path& folder) {
           "確認の終わりまで送れる");
     link.status->drone.latest->state = 3;
     state.asking_quit = true;
+    check(has(joined(80, 24, state, link), {"A: send  X: cancel"}), "確認の間、コントローラーでの送り方も出る");
     check(has(joined(80, 24, state, link), {"もう一度 Ctrl+C で終わります"}), "確認の間も、終わるときの確認が見える");
 }
 

@@ -75,8 +75,10 @@ A を押すとアーム（スロットル 0 のとき）、コントローラー
 | スロットルを 0 に | LB |
 | ヨー | 左スティック左右 |
 | ロール・ピッチ | 右スティック |
-| アーム要求 | A を押している間 |
+| アーム要求 | A を押している間（drone_console の Params を開いている間は、画面の「決定」になりアームしない） |
 | ディスアーム | X |
 | PID への取り上げ | Y |
 
-RB・十字キー・RT/LT は drone_console の画面の操作に使い、機体へ送る操縦には影響しない（[console/README.md](console/README.md)）。
+RB・十字キー・RT/LT は drone_console の画面の操作に使い、機体へ送る操縦には影響しない。
+Params では A が決定、X が「確認をやめる」になる（[console/README.md](console/README.md)）。
+**B は画面の操作には使わない。いつでも非常停止。**

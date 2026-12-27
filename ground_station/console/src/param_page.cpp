@@ -5,13 +5,21 @@
 
 using ftxui::Event;
 
+namespace {
+
+/// 確認が出てから、コントローラーで送れるようになるまで。うっかり2度押しして、中身を見ずに送らないため。
+constexpr double kConfirmReadMs = 500;
+
+}  // namespace
+
 const ParamEntries& entries_of(const LinkState& link) {
     static const ParamEntries none;
     return link.params ? link.params->entries : none;
 }
 
-void ParamPage::update(const LinkState& link, bool side_by_side) {
+void ParamPage::update(const LinkState& link, bool side_by_side, double now_ms) {
     side_by_side_ = side_by_side;
+    if (mode_ == Mode::confirm && !confirm_shown_ms_) confirm_shown_ms_ = now_ms;
     edits_.reconcile(entries_of(link));
     if (notice_is_blocker_ && param_change_blocker(link).empty()) clear_notice();
 }
@@ -34,14 +42,19 @@ std::vector<LinkRequest> ParamPage::on_key(const Event& key, const LinkState& li
     return {};
 }
 
-void ParamPage::on_pad(PadAction action, const LinkState& link) {
-    if (mode_ == Mode::confirm || mode_ == Mode::choose_set) {
-        const std::size_t rows = mode_ == Mode::confirm ? confirming_.size() : set_names_.size();
-        if (action == PadAction::up) move_list(Event::ArrowUp, rows);
-        if (action == PadAction::down) move_list(Event::ArrowDown, rows);
-        return;
+std::vector<LinkRequest> ParamPage::on_pad(PadAction action, const LinkState& link, double now_ms) {
+    switch (mode_) {
+        case Mode::browse: on_browse_pad(action, link); break;
+        case Mode::confirm: return on_confirm_pad(action, link, now_ms);
+        case Mode::choose_set: scroll_by_pad(action, set_names_.size()); break;
+        case Mode::input:
+        case Mode::save_name:
+        case Mode::overwrite: break;  // 文字の入力中と、上書きの確認中は使わない
     }
-    if (mode_ != Mode::browse) return;  // 文字の入力中と、上書きの確認中は使わない
+    return {};
+}
+
+void ParamPage::on_browse_pad(PadAction action, const LinkState& link) {
     clear_notice();
     switch (action) {
         case PadAction::up: return cursor_.move(ParamCursor::Move::up, side_by_side_);
@@ -50,8 +63,26 @@ void ParamPage::on_pad(PadAction action, const LinkState& link) {
         case PadAction::right: return cursor_.move(ParamCursor::Move::right, side_by_side_);
         case PadAction::decrease: return step(-1, link);
         case PadAction::increase: return step(+1, link);
+        case PadAction::submit: return begin_confirm(link);
+        case PadAction::cancel: return;     // 確認中だけ
         case PadAction::next_page: return;  // 画面の切り替えは ScreenState::on_pad
     }
+}
+
+ParamPage::Requests ParamPage::on_confirm_pad(PadAction action, const LinkState& link, double now_ms) {
+    if (action == PadAction::submit) {
+        if (!confirm_shown_ms_ || now_ms - *confirm_shown_ms_ < kConfirmReadMs) return {};
+        clear_notice();
+        return send(link);
+    }
+    if (action == PadAction::cancel) mode_ = Mode::browse;
+    scroll_by_pad(action, confirming_.size());
+    return {};
+}
+
+void ParamPage::scroll_by_pad(PadAction action, std::size_t rows) {
+    if (action == PadAction::up) move_list(Event::ArrowUp, rows);
+    if (action == PadAction::down) move_list(Event::ArrowDown, rows);
 }
 
 // ---- 欄を選んでいるとき ----
@@ -149,6 +180,7 @@ void ParamPage::begin_confirm(const LinkState& link) {
     }
     if (confirming_.empty()) return say(Tone::dim, "no changes to send");
     list_row_ = 0;
+    confirm_shown_ms_.reset();
     mode_ = Mode::confirm;
 }
 
