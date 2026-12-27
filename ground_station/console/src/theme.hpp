@@ -1,0 +1,42 @@
+#pragma once
+
+#include <ftxui/dom/elements.hpp>
+#include <ftxui/screen/color.hpp>
+#include <string>
+
+#include "flight_view.hpp"
+
+/// 文字の画面で使う色。
+namespace theme {
+
+inline const ftxui::Color kBright = ftxui::Color::RGB(230, 230, 240);
+inline const ftxui::Color kGreen = ftxui::Color::RGB(48, 209, 88);
+inline const ftxui::Color kGray = ftxui::Color::RGB(142, 142, 147);
+inline const ftxui::Color kOrange = ftxui::Color::RGB(255, 159, 10);
+inline const ftxui::Color kRed = ftxui::Color::RGB(255, 69, 58);
+inline const ftxui::Color kPurple = ftxui::Color::RGB(191, 90, 242);
+inline const ftxui::Color kGroove = ftxui::Color::RGB(48, 48, 60);     ///< バーの背景の溝
+inline const ftxui::Color kEstopRed = ftxui::Color::RGB(200, 30, 30);  ///< 非常停止の行の背景
+
+inline ftxui::Color color_of(Tone tone) {
+    switch (tone) {
+        case Tone::dim: return kGray;
+        case Tone::normal: return kBright;
+        case Tone::good: return kGreen;
+        case Tone::warning: return kOrange;
+        case Tone::danger: return kRed;
+        case Tone::takeover: return kPurple;
+    }
+    return kBright;
+}
+
+inline ftxui::Element colored(const std::string& t, const ftxui::Color& c) { return ftxui::text(t) | ftxui::color(c); }
+inline ftxui::Element toned(const TonedText& t) { return colored(t.text, color_of(t.tone)); }
+inline ftxui::Element heading(const std::string& t) {
+    return colored(t, ftxui::Color::Palette256(205)) | ftxui::bold;
+}
+inline ftxui::Element label(const std::string& t) { return colored(t, ftxui::Color::Palette256(244)); }
+inline ftxui::Element value(const std::string& t) { return colored(t, ftxui::Color::Palette256(252)); }
+inline ftxui::Element dim_text(const std::string& t) { return colored(t, ftxui::Color::Palette256(60)); }
+
+}  // namespace theme

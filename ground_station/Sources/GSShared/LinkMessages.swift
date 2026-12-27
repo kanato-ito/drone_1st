@@ -95,6 +95,9 @@ public enum LinkRequest: Codable, Sendable, Equatable {
     case startRecording
     /// 飛行の記録を止める
     case stopRecording
+    /// この番号（pid）の画面が終わったら、通信係も終わる。画面が突然落ちても通信係が残らないようにするため。
+    /// 画面は起動したときと1秒ごとに送る（何度届いても同じ）。送らない画面なら、今までどおり動き続ける
+    case exitWithScreen(pid: Int32)
 }
 
 /// 通信係 → 画面：送るものの入れ物。操縦の状態は 50Hz、パラメータは変わったときと 0.5 秒ごと。

@@ -2,11 +2,13 @@
 
 Mac で使う操縦アプリです。決定事項は Claude Doc「操縦アプリ 設計メモ」にあります。
 
-- **GroundStation**：画面。起動すると通信係も起動する
+- **drone_console**：新しい画面。Ghostty の中で動く C++ のコンソールアプリ。作っている途中で、いまは操縦の画面だけ（[console/README.md](console/README.md)）
+- **GroundStation**：前からの画面（Swift）。新しい画面がそろうまで残す。同時に開けるのはどちらか片方だけ。どちらも、起動すると通信係も起動する
 - **GSLink**：通信係。コントローラー（Xbox ワイヤレス コントローラー）を読み、50Hz で操縦の指令を作る。画面とは別のプロセスなので、画面が固まっても止まらない
 - **GSShared**：両方が使う部品（ゲームパッドの値→指令の計算、メッセージ、UDP・TCP、パラメータの表）
 
 画面と通信係は Mac の中だけの UDP（127.0.0.1、ポート 47101・47102）でつながります。
+drone_console が終わると、突然落ちたときも通信係は自分で終わります（画面のプロセスを見張る）。
 
 ## ビルドと起動
 
@@ -18,6 +20,8 @@ swift build
 swift test
 .build/debug/GroundStation
 ```
+
+新しい画面のビルドは [console/README.md](console/README.md) に書いてあります。
 
 `.build/debug/GroundStation` を起動すると、同じフォルダの `GSLink` も起動します。
 
