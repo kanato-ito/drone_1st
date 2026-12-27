@@ -40,6 +40,11 @@ std::size_t row_of(const std::vector<Row>& rows, std::uint16_t id) {
     return static_cast<std::size_t>(found - rows.begin());
 }
 
+/// id が、行の左から何番目か
+std::size_t column_of(const Row& row, std::uint16_t id) {
+    return static_cast<std::size_t>(std::ranges::find(row, id) - row.begin());
+}
+
 }  // namespace
 
 void ParamCursor::move(Move direction, bool side_by_side) {
@@ -59,9 +64,15 @@ void ParamCursor::move_row(int step, bool side_by_side) {
 
 void ParamCursor::move_column(int step, bool side_by_side) {
     const auto rows = make_rows(side_by_side);
-    const Row& row = rows[row_of(rows, id_)];
-    if (row.size() == 1) return;
-    const auto here = static_cast<std::size_t>(std::ranges::find(row, id_) - row.begin());
-    column_ = moved(here, step, row.size());
-    id_ = row[column_];
+    const std::size_t here = row_of(rows, id_);
+    const bool at_edge = id_ == (step > 0 ? rows[here].back() : rows[here].front());
+    if (!at_edge) {
+        column_ = moved(column_of(rows[here], id_), step, rows[here].size());
+        id_ = rows[here][column_];
+        return;
+    }
+    const std::size_t next = moved(here, step, rows.size());
+    if (next == here) return;  // 最初か最後の欄
+    column_ = step > 0 ? 0 : rows[next].size() - 1;
+    id_ = rows[next][column_];
 }

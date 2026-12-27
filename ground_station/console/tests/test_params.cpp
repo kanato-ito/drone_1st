@@ -220,8 +220,7 @@ void test_cursor() {
     };
     check(c.id() == 1 && go({up, left}, true) == 1, "左上から始まり、端で止まる");
     check(go({right, right}, true) == 13 && go({right}, true) == 20, "外側の yaw の右は、内側の roll");
-    check(go({down, down, down, down, down}, true) == 25 && go({down}, true) == 38 && go({right}, true) == 38 &&
-              go({down}, true) == 40,
+    check(go({down, down, down, down, down}, true) == 25 && go({down}, true) == 38 && go({down}, true) == 40,
           "表の下は一覧へつながる");
     check(go({up, up}, true) == 25, "一覧から戻ると、元の列");
     for (int i = 0; i < 100; ++i) c.move(down, true);
@@ -239,6 +238,40 @@ void test_cursor() {
         }
     }
     check(seen.size() == all_params().size(), "どの欄にも行ける");
+}
+
+/// 左右の動きは、行をまたいで次の行・前の行へ続く。
+void test_cursor_wraps() {
+    using enum ParamCursor::Move;
+    ParamCursor c;
+    const auto go = [&c](ParamCursor::Move move, int times, bool wide) {
+        for (int i = 0; i < times; ++i) c.move(move, wide);
+        return c.id();
+    };
+    check(go(right, 5, true) == 32 && go(right, 1, true) == 2, "横並び：右端で右なら、次の行の左端");
+    check(go(down, 1, true) == 3 && go(up, 1, true) == 2, "またいだあとの上下は、移った先の列で動く");
+    check(go(left, 1, true) == 32 && go(down, 1, true) == 33, "横並び：左端で左なら、前の行の右端");
+    c = {};
+    check(go(right, 2, false) == 13 && go(right, 1, false) == 2 && go(left, 1, false) == 13,
+          "縦積み：外側の表だけで行をまたぐ");
+    check(go(down, 5, false) == 18 && go(right, 1, false) == 20 && go(left, 1, false) == 18,
+          "縦積み：外側の最後と内側の最初がつながる");
+    for (const bool wide : {true, false}) {
+        const std::string layout = wide ? "横並び：" : "縦積み：";
+        c = {};
+        check(go(left, 1, wide) == 1, layout + "最初の欄で左なら動かない");
+        check(go(right, 36, wide) == 38 && go(right, 1, wide) == 40 && go(left, 2, wide) == 37,
+              layout + "表と一覧の境目を、両方向にまたぐ");
+        c = {};
+        std::vector<std::uint16_t> forward = {c.id()};
+        while (forward.size() < all_params().size()) forward.push_back(go(right, 1, wide));
+        check(std::set(forward.begin(), forward.end()).size() == all_params().size(), layout + "右だけで全項目を1回ずつ通る");
+        check(c.id() == 150 && go(right, 1, wide) == 150, layout + "最後の欄で右なら動かない");
+        std::vector<std::uint16_t> back = {c.id()};
+        while (back.size() < all_params().size()) back.push_back(go(left, 1, wide));
+        std::ranges::reverse(back);
+        check(back == forward, layout + "左で逆の順に戻る");
+    }
 }
 
 // ---- 変えてよいとき ----
@@ -636,6 +669,7 @@ void test_params() {
     test_edits();
     test_reconcile();
     test_cursor();
+    test_cursor_wraps();
     test_blocker();
     const fs::path folder = fs::temp_directory_path() / std::format("console_params-{}", getpid());
     test_input_keys(folder);

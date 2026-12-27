@@ -4,6 +4,7 @@
 #include <vector>
 
 /// Params の画面で、選んでいる欄。PID の表では上下左右に、一覧では上下に動く。
+/// 左右は行をまたぐ：右端で右なら次の行の左端、左端で左なら前の行の右端（最初と最後の欄では止まる）。
 class ParamCursor {
 public:
     enum class Move { up, down, left, right };
