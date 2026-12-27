@@ -73,6 +73,14 @@ final class LinkModel: ObservableObject {
         send(.acknowledgeReboot)
     }
 
+    func startRecording() {
+        send(.startRecording)
+    }
+
+    func stopRecording() {
+        send(.stopRecording)
+    }
+
     /// 機体が飛行指示待機で、ログが新しい（パラメータを変えてよい）とき true。
     var droneInStandby: Bool {
         guard let d = status?.drone, let r = d.latest, let age = d.lastLogAge, age < 1 else { return false }

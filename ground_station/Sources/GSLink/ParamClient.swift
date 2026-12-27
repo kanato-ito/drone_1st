@@ -21,6 +21,7 @@ final class ParamClient: @unchecked Sendable {
         case write([ParamWrite])
         case rebooted
         case acknowledgeReboot
+        case recordSnapshot
     }
 
     private struct Job {
@@ -79,6 +80,8 @@ final class ParamClient: @unchecked Sendable {
     /// ログの通し番号が戻った（機体が再起動した）
     func droneRebooted() { post(.rebooted) }
     func acknowledgeReboot() { post(.acknowledgeReboot) }
+    /// 分かっている機体の値を、出来事として記録に残す（記録の始めに呼ぶ）
+    func recordSnapshot() { post(.recordSnapshot) }
 
     private func post(_ m: Message) {
         lock.lock()
@@ -159,6 +162,16 @@ final class ParamClient: @unchecked Sendable {
 
         case .acknowledgeReboot:
             status.droneRebooted = false
+
+        case .recordSnapshot:
+            // 機体へは読みに行かない（飛行中に始めても、機体の仕事を増やさない）
+            var known = 0
+            for p in ParamTable.all {
+                guard let value = status.entries[p.id]?.value else { continue }
+                record(.event, Data("機体の設定 \(p.key) = \(value)".utf8))
+                known += 1
+            }
+            record(.event, Data("機体の設定：\(ParamTable.all.count) 件のうち \(known) 件が分かっている".utf8))
         }
     }
 

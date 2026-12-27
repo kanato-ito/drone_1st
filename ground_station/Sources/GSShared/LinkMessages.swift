@@ -18,10 +18,31 @@ public struct LinkStatus: Codable, Sendable, Equatable {
     public var maxTickLateMs: Double = 0
     /// 機体とのやり取り
     public var drone = DroneLinkStatus()
-    /// 記録しているファイル（作れなかったら nil）
-    public var logFile: String?
+    /// 飛行の記録の様子
+    public var recording = RecordingStatus()
 
     public init() {}
+}
+
+/// 飛行の記録（.d1log）の様子。
+public struct RecordingStatus: Codable, Sendable, Equatable {
+    public var active: Bool
+    /// 記録中のファイル。止めたあとは最後に記録したファイル（まだ無ければ nil）
+    public var file: String?
+    /// 記録を始めてからの秒数（止めたあとは、その記録の長さ）
+    public var seconds: Double
+    /// ファイルに書いた大きさ [バイト]
+    public var bytes: UInt64
+    /// 始められなかった・途中で書けなくなった理由
+    public var error: String?
+
+    public init(active: Bool = false, file: String? = nil, seconds: Double = 0, bytes: UInt64 = 0, error: String? = nil) {
+        self.active = active
+        self.file = file
+        self.seconds = seconds
+        self.bytes = bytes
+        self.error = error
+    }
 }
 
 /// 機体とのやり取りの様子（通信係が数える）。
@@ -70,6 +91,10 @@ public enum LinkRequest: Codable, Sendable, Equatable {
     case writeParams([ParamWrite])
     /// 「機体が再起動して既定値に戻った」の知らせを見た
     case acknowledgeReboot
+    /// 飛行の記録を始める（新しいファイルを作る）
+    case startRecording
+    /// 飛行の記録を止める
+    case stopRecording
 }
 
 /// 通信係 → 画面：送るものの入れ物。操縦の状態は 50Hz、パラメータは変わったときと 0.5 秒ごと。

@@ -14,6 +14,9 @@ import Foundation
 /// 知らない種類は長さを見て読み飛ばせる（種類を足しても版は変えない）。
 ///
 /// 書き込みは専用のキューで行い、ディスクが遅くても 50Hz の周期を止めない。
+/// 書けなくなったら（ディスクの空きが無いなど）そこで書くのをやめ、理由を `failure` に残す。通信係は止めない。
+///
+/// 1つの記録（開始から停止まで）で1つ作る。開始・停止は `FlightLogRecorder` が受け持つ。
 public final class FlightLogWriter: @unchecked Sendable {
     public enum Entry: UInt8, Sendable {
         case sent = 1
@@ -30,17 +33,36 @@ public final class FlightLogWriter: @unchecked Sendable {
     private let queue = DispatchQueue(label: "gslink.flightlog", qos: .utility)
     private var buffer = Data()
     private var flushTimer: DispatchSourceTimer?
+    private var closed = false
 
-    /// `directory` の中に、起動した時刻の名前でファイルを作る。
+    private let statsLock = NSLock()
+    private var _bytes: UInt64 = 0
+    private var _failure: String?
+
+    /// ファイルに書いた大きさ [バイト]
+    public var bytesWritten: UInt64 { statsLock.withLock { _bytes } }
+    /// 書けなくなった理由（書けていれば nil）
+    public var failure: String? { statsLock.withLock { _failure } }
+
+    /// `directory` の中に、記録を始めた時刻の名前でファイルを作る。
+    /// 同じ秒に作ったファイルがもうあれば、上書きせずに -2、-3… をつける。
     public init(directory: URL, now: Date = Date()) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyyMMdd-HHmmss"
-        url = directory.appendingPathComponent("\(f.string(from: now)).d1log")
-        FileManager.default.createFile(atPath: url.path, contents: Data(Self.fileHeader))
+        let name = f.string(from: now)
+        var candidate = directory.appendingPathComponent("\(name).d1log")
+        var n = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = directory.appendingPathComponent("\(name)-\(n).d1log")
+            n += 1
+        }
+        url = candidate
+        try Data(Self.fileHeader).write(to: url, options: .withoutOverwriting)
         handle = try FileHandle(forWritingTo: url)
-        handle.seekToEndOfFile()
+        try handle.seekToEnd()
+        _bytes = UInt64(Self.fileHeader.count)
 
         // まとめて書く（0.5 秒ごと）。落ちても失うのは最後の 0.5 秒ぶんだけ
         let t = DispatchSource.makeTimerSource(queue: queue)
@@ -60,6 +82,7 @@ public final class FlightLogWriter: @unchecked Sendable {
         let whole = t.rounded(.down)
         let ns = UInt64(whole) * 1_000_000_000 + UInt64(((t - whole) * 1e9).rounded())
         queue.async {
+            guard !self.closed, self.failure == nil else { return }
             var w = ByteWriter()
             withUnsafeBytes(of: ns.littleEndian) { w.append(contentsOf: $0) }
             w.u8(entry.rawValue)
@@ -73,14 +96,32 @@ public final class FlightLogWriter: @unchecked Sendable {
         append(.event, Data(text.utf8), at: time)
     }
 
-    /// 残りを書いて待つ（終了の前に呼ぶ）。
+    /// 残りを書いてファイルを閉じる。このあとの `append` は捨てる。
+    public func close() {
+        queue.sync {
+            guard !closed else { return }
+            flushOnQueue()
+            closed = true
+            flushTimer?.cancel()
+            try? handle.close()
+        }
+    }
+
+    /// 残りを書いて待つ。
     public func flush() {
         queue.sync { flushOnQueue() }
     }
 
     private func flushOnQueue() {
-        guard !buffer.isEmpty else { return }
-        handle.write(buffer)
+        guard !closed, !buffer.isEmpty else { return }
+        do {
+            try handle.write(contentsOf: buffer)
+            let n = UInt64(buffer.count)
+            statsLock.withLock { _bytes += n }
+        } catch {
+            let reason = error.localizedDescription
+            statsLock.withLock { _failure = reason }
+        }
         buffer.removeAll(keepingCapacity: true)
     }
 

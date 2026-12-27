@@ -38,14 +38,16 @@ struct SettingsView: View {
             .font(.callout)
             .foregroundStyle(.secondary)
 
-            if let path = link.status?.logFile {
-                Divider()
-                Text("記録").font(.title3.weight(.semibold))
-                Text(path)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+            Divider()
+            Text("記録").font(.title3.weight(.semibold))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("上の帯の「記録開始」（⌘R）から「記録停止」までが、~/Documents/drone_logs の1つのファイルになります。")
+                if let r = link.status?.recording, let path = r.file {
+                    Text((r.active ? "記録中：" : "最後の記録：") + path).textSelection(.enabled)
+                }
             }
+            .font(.callout)
+            .foregroundStyle(.secondary)
             Spacer()
         }
         .padding(20)
