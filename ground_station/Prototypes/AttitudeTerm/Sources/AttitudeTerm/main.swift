@@ -30,7 +30,7 @@ struct Options {
     }
 
     static func usage() -> Never {
-        print("使い方：AttitudeTerm [--fps 30] [--medium png|shm] [--seconds 20] [--report ファイル]")
+        print("Usage: AttitudeTerm [--fps 30] [--medium png|shm] [--seconds 20] [--report FILE]")
         exit(2)
     }
 }
@@ -129,7 +129,7 @@ final class Demo {
 
     private func handle(_ key: UInt8) {
         switch key {
-        case UInt8(ascii: "q"), 3: finish("終わりました")
+        case UInt8(ascii: "q"), 3: finish("Finished")
         case UInt8(ascii: " "): paused.toggle()
         case UInt8(ascii: "m"): reset { $0.medium = $0.medium == .png ? .shm : .png }
         case UInt8(ascii: "+"), UInt8(ascii: "="): reset { $0.fps = min($0.fps + 10, 120) }
@@ -162,7 +162,7 @@ final class Demo {
         let now = nowMs()
         if !paused { clock += (now - lastTick) / 1000 }
         lastTick = now
-        if let seconds = options.seconds, now - started > seconds * 1000 { finish("測り終わりました") }
+        if let seconds = options.seconds, now - started > seconds * 1000 { finish("Measurement finished") }
 
         // 端末が追いついていなければ、ためずに1回休む（1秒返事が無ければあきらめて次へ）
         if let w = waiting {
@@ -186,13 +186,14 @@ final class Demo {
     private func draw(_ attitude: FakeAttitude) throws {
         let size = Terminal.size
         let cell = size.cell ?? (8, 16)
-        // 横 44 文字ぶんの正方形。縦が足りなければ小さくする
+        let aspect = InstrumentPanel.size.height / InstrumentPanel.size.width
+        // 横 44 文字ぶん。縦の長さは絵の形に合わせる。縦が足りなければ小さくする
         var columns = min(44, max(size.columns - imageLeft - 34, 16))
-        var rows = Int((Double(columns) * cell.width / cell.height).rounded())
+        var rows = Int((Double(columns) * aspect * cell.width / cell.height).rounded())
         let maxRows = max(size.rows - imageTop - 4, 6)
         if rows > maxRows {
             rows = maxRows
-            columns = Int((Double(rows) * cell.height / cell.width).rounded())
+            columns = Int((Double(rows) * cell.height / cell.width / aspect).rounded())
         }
         let pixels = min(max(Int(Double(columns) * cell.width), 64), 1200)
 
@@ -239,15 +240,15 @@ final class Demo {
         var lines = [reason]
         if stats.frames > 0 {
             lines += [
-                "条件      ：\(options.medium.rawValue)、目標 \(options.fps) 枚/秒、\(String(format: "%.1f", elapsed)) 秒",
-                String(format: "実際の速さ：%.1f 枚/秒（%d 枚、休み %d、誤り %d）%@",
+                "condition: \(options.medium.rawValue), target \(options.fps) fps, \(String(format: "%.1f", elapsed)) s",
+                String(format: "actual   : %.1f fps (%d frames, %d skipped, %d errors) %@",
                        Double(stats.frames) / elapsed, stats.frames, stats.skipped, stats.errors, stats.lastError),
-                "描く      ：\(stats.render.summary)",
-                "包む      ：\(stats.encode.summary)",
-                "書く      ：\(stats.write.summary)",
-                "返事まで  ：\(stats.reply.summary)",
-                "間隔      ：\(stats.interval.summary)",
-                String(format: "このアプリのCPU：1コアの %.0f%%　送った量：%.2f MB/秒",
+                "render   : \(stats.render.summary)",
+                "encode   : \(stats.encode.summary)",
+                "write    : \(stats.write.summary)",
+                "reply    : \(stats.reply.summary)",
+                "interval : \(stats.interval.summary)",
+                String(format: "app CPU  : %.0f%% of one core, sent %.2f MB/s",
                        cpu / elapsed * 100, Double(stats.bytes) / 1e6 / elapsed),
             ]
         }

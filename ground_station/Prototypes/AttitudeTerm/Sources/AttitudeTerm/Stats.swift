@@ -21,7 +21,7 @@ struct Samples {
     }
 
     var summary: String {
-        String(format: "平均 %6.2f  95%% %6.2f  最大 %6.2f ms", mean, percentile(0.95), values.max() ?? 0)
+        String(format: "mean %6.2f  p95 %6.2f  max %6.2f ms", mean, percentile(0.95), values.max() ?? 0)
     }
 }
 
@@ -58,11 +58,19 @@ struct FakeAttitude {
     var pitch: Float
     var targetRoll: Float
     var targetPitch: Float
+    var yaw: Float
+    var targetYaw: Float
 
     init(at t: Double) {
         targetRoll = Float(0.35 * sin(t * 0.9))
         targetPitch = Float(0.20 * sin(t * 0.6))
+        // ヨーは ±180° をまたぐように動かす
+        targetYaw = Self.wrap(3.6 * sin(t * 0.3))
+        yaw = Self.wrap(3.6 * sin(t * 0.3 - 0.1) + 0.02 * sin(t * 7))
         roll = Float(0.35 * sin(t * 0.9 - 0.25) + 0.02 * sin(t * 11))
         pitch = Float(0.20 * sin(t * 0.6 - 0.2) + 0.015 * sin(t * 9))
     }
+
+    /// -π...π に直す
+    private static func wrap(_ a: Double) -> Float { Float(atan2(sin(a), cos(a))) }
 }

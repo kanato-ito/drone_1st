@@ -1,7 +1,7 @@
 import SwiftUI
 
 // 本番の ControlView.swift の姿勢計を写したもの（試作なので共有にはしていない）。
-// 違いは、数字の欄を外したこと（数字はターミナルの文字で出す）だけ。
+// 違いは、姿勢計の数字の欄を外したこと（数字はターミナルの文字で出す）と、警告のほかの文字を英語にしたことだけ。
 
 
 /// 取り上げ・非常停止の傾き [rad]
@@ -168,14 +168,111 @@ struct AttitudeIndicator: View {
 
     private var sideLabels: some View {
         HStack {
-            Text("左")
+            Text("L")
             Spacer()
-            Text("右")
+            Text("R")
         }
         .font(.caption.weight(.bold))
         .foregroundStyle(.white.opacity(0.8))
         .padding(.horizontal, 10)
         .offset(y: -30)
         .frame(width: size, height: size)
+    }
+}
+
+/// ヨーの帯。真ん中の三角が今の向き。ヨー + は機首が左へ回る向きなので、目盛りの数は左ほど大きい
+/// （目標の印が左にあれば、左へ回せばよい）。
+struct HeadingTape: View {
+    let yaw: Float?
+    let target: Float?
+
+    private let width = AttitudeIndicator.side
+    static let height: CGFloat = 44
+    private let span: Double = 90
+    private var k: CGFloat { width / CGFloat(2 * span) }
+
+    var body: some View {
+        let y = Double(yaw ?? 0) * 180 / .pi
+        ZStack(alignment: .top) {
+            RoundedRectangle(cornerRadius: 6).fill(Cockpit.panel)
+            ForEach(ticks(around: y), id: \.self) { h in
+                let x = width / 2 - CGFloat(Double(h) - y) * k
+                VStack(spacing: 1) {
+                    Rectangle().fill(Color.white.opacity(0.8)).frame(width: 1.5, height: h % 30 == 0 ? 12 : 6)
+                    if h % 30 == 0 {
+                        Text("\(wrap(h))").font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.8))
+                    }
+                }
+                .position(x: x, y: h % 30 == 0 ? 14 : 3)
+            }
+            if let target {
+                let d = wrapDiff(Double(target) * 180 / .pi - y)
+                if abs(d) <= span {
+                    Rectangle()
+                        .fill(Cockpit.target)
+                        .frame(width: 4, height: 18)
+                        .position(x: width / 2 - CGFloat(d) * k, y: 22)
+                }
+            }
+            Path { p in
+                p.move(to: CGPoint(x: width / 2, y: 30))
+                p.addLine(to: CGPoint(x: width / 2 - 7, y: 42))
+                p.addLine(to: CGPoint(x: width / 2 + 7, y: 42))
+                p.closeSubpath()
+            }
+            .fill(Cockpit.symbol)
+        }
+        .frame(width: width, height: Self.height)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(alignment: .trailing) {
+            Text(yaw.map { String(format: "Yaw %+.0f°", $0 * 180 / .pi) } ?? "Yaw —")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(Cockpit.symbol)
+                .padding(.trailing, 6)
+                .offset(y: 12)
+        }
+    }
+
+    private func ticks(around y: Double) -> [Int] {
+        let lo = Int(((y - span) / 10).rounded(.down)) * 10
+        let hi = Int(((y + span) / 10).rounded(.up)) * 10
+        return Array(stride(from: lo, through: hi, by: 10))
+    }
+
+    private func wrap(_ h: Int) -> Int {
+        var v = h % 360
+        if v > 180 { v -= 360 }
+        if v <= -180 { v += 360 }
+        return v
+    }
+
+    private func wrapDiff(_ d: Double) -> Double {
+        var v = d.truncatingRemainder(dividingBy: 360)
+        if v > 180 { v -= 360 }
+        if v < -180 { v += 360 }
+        return v
+    }
+}
+
+/// ターミナルに出す1枚の絵：姿勢計と、その下のヨーの帯。
+struct InstrumentPanel: View {
+    let attitude: FakeAttitude
+
+    private static let spacing: CGFloat = 10
+    static let size = CGSize(width: AttitudeIndicator.side,
+                             height: AttitudeIndicator.side + spacing + HeadingTape.height)
+
+    var body: some View {
+        VStack(spacing: Self.spacing) {
+            AttitudeIndicator(
+                roll: attitude.roll,
+                pitch: attitude.pitch,
+                targetRoll: attitude.targetRoll,
+                targetPitch: attitude.targetPitch,
+                limits: TiltLimits(takeover: 0.5236, estop: 1.0472)
+            )
+            HeadingTape(yaw: attitude.yaw, target: attitude.targetYaw)
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
     }
 }

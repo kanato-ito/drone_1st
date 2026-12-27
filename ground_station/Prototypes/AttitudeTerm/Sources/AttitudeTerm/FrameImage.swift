@@ -12,24 +12,26 @@ enum Medium: String, CaseIterable {
     case shm
 }
 
-enum FrameError: Error {
+enum FrameError: Error, CustomStringConvertible {
     case render, encode, sharedMemory(Int32)
+
+    var description: String {
+        switch self {
+        case .render: return "計器の絵を描けない"
+        case .encode: return "絵を画像に直せない"
+        case .sharedMemory(let e): return "共有メモリを作れない（\(e)）"
+        }
+    }
 }
 
-/// 姿勢計を SwiftUI で描いて画像にし、kitty の方式の命令にする。
+/// 計器を SwiftUI で描いて画像にし、kitty の方式の命令にする。
 @MainActor
 enum FrameImage {
     static func render(_ attitude: FakeAttitude, pixels: Int) throws -> CGImage {
-        let view = AttitudeIndicator(
-            roll: attitude.roll,
-            pitch: attitude.pitch,
-            targetRoll: attitude.targetRoll,
-            targetPitch: attitude.targetPitch,
-            limits: TiltLimits(takeover: 0.5236, estop: 1.0472)
-        )
-        .environment(\.colorScheme, .dark)
+        let view = InstrumentPanel(attitude: attitude)
+            .environment(\.colorScheme, .dark)
         let renderer = ImageRenderer(content: view)
-        renderer.scale = CGFloat(pixels) / AttitudeIndicator.side
+        renderer.scale = CGFloat(pixels) / InstrumentPanel.size.width
         guard let image = renderer.cgImage else { throw FrameError.render }
         return image
     }
