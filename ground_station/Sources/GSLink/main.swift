@@ -265,6 +265,44 @@ final class LinkService {
     }
 }
 
+/// 記録の開始・停止と、終わる処理を1つずつ行うための鍵。
+/// 終わりの合図は2か所（画面の指示と、画面のプロセスの終了）から来るので、記録を閉じている途中で終わらないようにする。
+let recordingLock = NSLock()
+
+/// 記録を閉じて、通信係を終わらせる。鍵は返さない（2つ目の合図は、終わるまでここで待つ）。
+func finish(_ text: String, reason: String) -> Never {
+    recordingLock.lock()
+    note(text)
+    flightLog.stop(reason: reason)
+    exit(0)
+}
+
+/// 画面のプロセスを見張り、終わったら通信係も終わらせる。指示を待つスレッドだけから使う。
+final class ScreenWatcher {
+    private var pid: Int32?
+    private var source: DispatchSourceProcess?
+    private let queue = DispatchQueue(label: "gslink.screen")
+
+    /// 同じ画面なら何もしない。別の画面なら、見張る相手を替える。
+    func watch(_ newPid: Int32) {
+        guard newPid > 0, newPid != pid else { return }
+        source?.cancel()
+        let s = DispatchSource.makeProcessSource(identifier: newPid, eventMask: .exit, queue: queue)
+        s.setEventHandler { Self.screenEnded(newPid) }
+        s.resume()
+        pid = newPid
+        source = s
+        note("画面（pid \(newPid)）が終わったら、通信係も終わります")
+        // 見張りを始める前に終わっていたら、知らせが来ないことがあるので自分で確かめる
+        if kill(newPid, 0) != 0, errno == ESRCH { Self.screenEnded(newPid) }
+    }
+
+    private static func screenEnded(_ pid: Int32) {
+        finish("画面（pid \(pid)）が終わったので、通信係も終わります", reason: "画面の終了")
+    }
+}
+
+let screenWatcher = ScreenWatcher()
 let service = LinkService()
 service.start()
 paramClient.start()
@@ -276,9 +314,7 @@ let requestThread = Thread {
               let request = LinkCoding.decode(LinkRequest.self, from: data) else { continue }
         switch request {
         case .shutdown:
-            note("画面から終了の指示を受けました")
-            flightLog.stop(reason: "アプリの終了")
-            exit(0)
+            finish("画面から終了の指示を受けました", reason: "アプリの終了")
         case .clearEstop:
             note("非常停止の旗を下ろします（画面の操作）")
             service.clearEstop()
@@ -292,6 +328,8 @@ let requestThread = Thread {
         case .acknowledgeReboot:
             paramClient.acknowledgeReboot()
         case .startRecording:
+            recordingLock.lock()
+            defer { recordingLock.unlock() }
             if flightLog.start() {
                 print("[GSLink] 記録を開始：\(flightLog.status().file ?? "")")
                 service.recordContext()
@@ -300,9 +338,13 @@ let requestThread = Thread {
                 print("[GSLink] \(error)")
             }
         case .stopRecording:
+            recordingLock.lock()
+            defer { recordingLock.unlock() }
             if let path = flightLog.stop(reason: "画面の操作") {
                 print("[GSLink] 記録を停止：\(path)")
             }
+        case .exitWithScreen(let pid):
+            screenWatcher.watch(pid)
         }
     }
 }

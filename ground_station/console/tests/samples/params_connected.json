@@ -1,0 +1,1 @@
+{"params":{"_0":{"host":"192.168.1.50","inFlight":2,"droneRebooted":false,"queued":0,"connection":{"connected":{}},"entries":[53,{"lastWrite":{"resultCode":0,"requested":0.5,"serial":3},"pending":false,"value":0.5},100,{"pending":true},120,{"pending":false,"value":3.7}]}}}

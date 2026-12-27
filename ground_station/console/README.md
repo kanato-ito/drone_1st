@@ -1,0 +1,99 @@
+# 操縦アプリの画面（drone_console）
+
+Ghostty の中で動くコンソールアプリ。通信係（GSLink）を起動し、機体の状態を見せる。C++20。
+決定事項は Claude Doc「操縦アプリ 設計メモ」にある。いまあるのは 1段階目の Flight の画面だけで、Params と Settings は次の段階で作る。
+
+- 文字の画面：[FTXUI](https://github.com/ArthurSonzogni/FTXUI) v7.0.3
+- JSON：[nlohmann/json](https://github.com/nlohmann/json) v3.12.0
+- 計器の絵：macOS の Core Graphics と Core Text。[kitty の方式](https://sw.kovidgoyal.net/kitty/graphics-protocol/)と共有メモリで、ターミナルの中に出す
+
+ライブラリ2つは、CMake が決まった版を取ってくる（中身のハッシュも確かめる）。
+
+## ビルドと起動
+
+CMake と Ninja は、Pico の開発用に入っているもの（`~/.pico-sdk`）でよい。
+
+```
+cd ground_station
+swift build                     # 通信係（GSLink）とにせの機体（FakeDrone）
+
+cd console
+CMAKE=~/.pico-sdk/cmake/v4.3.4/CMake.app/Contents/bin/cmake
+NINJA=~/.pico-sdk/ninja/v1.13.2/ninja
+$CMAKE -S . -B build -G Ninja -DCMAKE_MAKE_PROGRAM=$NINJA
+$CMAKE --build build
+build/console_tests             # 試験
+build/drone_console             # Ctrl+C で終わる
+```
+
+| 引数 | 意味 |
+| --- | --- |
+| `--drone 192.168.1.50` | 機体の IP。渡すと覚え、次からは省ける。始めは 127.0.0.1（にせの機体） |
+| `--link 場所/GSLink` | 通信係の場所。省くと `ground_station/.build` の debug と release の新しいほう |
+
+機体なしで試すときは、別のターミナルで `ground_station/.build/debug/FakeDrone` を動かしておく。
+前の Swift の画面（GroundStation）と同時には開けない（状態を受けるポートが1つだけなので）。
+
+メモリの間違いを見つけるビルド（ASan と UBSan）は、`-B build-asan -DSANITIZE=ON` で別に作る。
+
+## キー
+
+| キー | 動き |
+| --- | --- |
+| 1 / 2 / 3 | Flight / Params / Settings の画面 |
+| r | 飛行の記録の開始・停止 |
+| c | 非常停止の旗を下ろす（送信中のときだけ効く）。このあと機体の電源を入れ直す |
+| d | 細かい数字を出す・しまう |
+| Ctrl+C | 終わる。飛行中かもしれないときは確認を出し、3秒以内にもう一度押すと終わる |
+
+操縦と非常停止はコントローラーで行う（[ground_station の README](../README.md)）。
+
+## 使うファイル
+
+| 場所 | 中身 |
+| --- | --- |
+| `~/Library/Application Support/drone_console/settings.json` | 機体の IP |
+| `~/Library/Logs/drone_console/gslink.log` | 通信係の出力。通信係を起動するたびに作り直す |
+| `~/Documents/drone_logs/` | 飛行の記録（通信係が書く） |
+
+## 読む順番
+
+| ファイル | 役割 |
+| --- | --- |
+| `src/main.cpp`・`src/options.*`・`src/files.*` | 始める前の準備：引数、設定、通信係を探す |
+| `src/app.*` | 1コマの流れ、キー、終わり方。中心になるところ |
+| `src/quit_confirmation.hpp` | 飛行中に Ctrl+C を押したときの確認 |
+| `src/link_messages.hpp` | 通信係とやり取りする中身 |
+| `src/link_client.*` | 通信係とのつなぎ：起動する、状態を受ける、指示を送る |
+| `src/link_json.*`・`src/udp_socket.*`・`src/helper_process.*` | そのための部品：JSON、UDP、プロセス |
+| `src/flight_view.*` | 状態の判定：理由と警告、表示灯、「ログなし」。端末にも時計にも触らない |
+| `src/layout.*`・`src/screen.*` | 窓に合わせた大きさと、画面全体の組み立て |
+| `src/flight_panel.*`・`src/details.*`・`src/big_text.*`・`src/theme.hpp` | 右の欄、細かい数字、大きな数字、色 |
+| `src/instruments.*`・`src/cg_types.hpp` | 計器の絵（姿勢計とヨーの帯） |
+| `src/image_sender.*`・`src/kitty.*`・`src/shared_memory.*` | 絵をターミナルへ送る |
+
+試験は `tests/`。`tools/` は見た目を確かめる道具で、`tests/samples/` の JSON から画面を書き出す：
+
+```
+build/screen_text 90 48 tests/samples/status_flight.json details
+build/snapshot tests/samples/status_flight.json 580 /tmp/flight.png
+```
+
+## 決まり
+
+**FTXUI と絵を一緒に使う**
+
+1. 書くスレッドは1つだけ。`ftxui::Loop` を自分で回し、1コマごとに「入力を読む → 文字を描く → 絵を送る」を順に行う。
+2. 1コマぶんを同期更新（`ESC [ ? 2026 h` 〜 `l`）で囲む。途中の様子が画面に出ない。
+3. 絵は文字のあとに、毎コマ送る。FTXUI は毎回すべての文字を書き直すが、絵が消えても同じコマの中で戻る。
+4. 画像の返事を FTXUI に渡さない。中の文字をキー入力として届けてしまうので、`kitty::ReplyReader` で取り除く。
+
+**通信係を残さない**
+
+- 起動したときと1秒ごとに、自分のプロセスの番号（pid）を通信係に知らせる。通信係はそのプロセスを見張り、終わったら記録を閉じて自分も終わる。画面が突然落ちても残らない。
+- 合図（SIGTERM・SIGHUP）で終わるときは、`ftxui::Loop` が壊れたところでプロセスも終わる。片づけはその前に `Cleanup`（app.cpp）で済ませる。
+
+**JSON の形は Swift が決める**
+
+- 見本（`tests/samples/`）は Swift の試験 `LinkSampleTests` が書き出したもので、C++ の試験も同じファイルを使う。片方だけ変えると、どちらかの試験が落ちる。
+- 形を変えたら、`UPDATE_LINK_SAMPLES=1 swift test --filter LinkSampleTests` で見本を作り直す。
