@@ -13,10 +13,15 @@ const ParamEntries& entries_of(const LinkState& link) {
 void ParamPage::update(const LinkState& link, bool side_by_side) {
     side_by_side_ = side_by_side;
     edits_.reconcile(entries_of(link));
+    if (notice_is_blocker_ && param_change_blocker(link).empty()) {
+        notice_ = {};
+        notice_is_blocker_ = false;
+    }
 }
 
 std::vector<LinkRequest> ParamPage::on_key(const Event& key, const LinkState& link, std::time_t now) {
     notice_ = {};
+    notice_is_blocker_ = false;
     switch (mode_) {
         case Mode::browse: return on_browse_key(key, link, now);
         case Mode::input: on_input_key(key, link); break;
@@ -59,8 +64,10 @@ ParamPage::Requests ParamPage::on_command_key(char key, const LinkState& link, s
 /// 今変えてよいか。だめなら理由を出して false。
 bool ParamPage::changeable(const LinkState& link) {
     const std::string blocker = param_change_blocker(link);
-    if (!blocker.empty()) say(Tone::warning, blocker);
-    return blocker.empty();
+    if (blocker.empty()) return true;
+    say(Tone::warning, blocker);
+    notice_is_blocker_ = true;
+    return false;
 }
 
 void ParamPage::step(int direction, const LinkState& link) {

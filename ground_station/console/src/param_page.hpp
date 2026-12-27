@@ -85,6 +85,7 @@ private:
     std::vector<std::string> set_names_;
     std::size_t list_row_ = 0;
     TonedText notice_;  ///< 最後の操作の結果か、できない理由。次のキーで消える
+    bool notice_is_blocker_ = false;  ///< notice_ が「変更できません」か。変えられるようになったら消す
 };
 
 /// 通信係から届いた項目の様子。まだ届いていなければ空の表。

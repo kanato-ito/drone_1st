@@ -330,6 +330,8 @@ void test_blocked_keys(const fs::path& folder) {
     t.type("+");
     check(t.page.edits().empty() && t.says("FLIGHT"), "飛行中は +/- が効かない");
     t.link = ready_link();
+    t.page.update(t.link, true);
+    check(t.page.notice().text.empty(), "変えられるようになったら、「変更できません」の知らせは消える");
     t.press(Event::Return);
     t.type("5");
     t.link.status->drone.latest->state = 3;
