@@ -27,25 +27,17 @@ do {
     exit(1)
 }
 
-// 送ったもの・受けたもの・出来事の記録（~/Documents/drone_logs/日時.d1log）
-let flightLog: FlightLogWriter? = {
-    let dir = FileManager.default.homeDirectoryForCurrentUser
+// 送ったもの・受けたもの・出来事の記録（~/Documents/drone_logs/日時.d1log）。
+// 画面から開始の指示が来るまではファイルを作らない
+let flightLog = FlightLogRecorder(
+    directory: FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Documents/drone_logs", isDirectory: true)
-    do {
-        let w = try FlightLogWriter(directory: dir)
-        print("[GSLink] 記録：\(w.url.path)")
-        w.event("通信係を起動")
-        return w
-    } catch {
-        print("[GSLink] 記録のファイルを作れません（\(error)）。記録なしで続けます")
-        return nil
-    }
-}()
+)
 
-/// 出来事を画面のログ（標準出力）と記録ファイルの両方に残す。
+/// 出来事を画面のログ（標準出力）と、記録中なら記録ファイルにも残す。
 func note(_ text: String) {
     print("[GSLink] \(text)")
-    flightLog?.event(text)
+    flightLog.event(text)
 }
 
 // 裏に回っていてもコントローラーの入力を受け取る（設計メモ3章、案A）。
@@ -58,7 +50,7 @@ let paramClient = ParamClient(
             statusSocket.send(data, toPort: LinkPorts.uiStatus)
         }
     },
-    record: { entry, data in flightLog?.append(entry, data) },
+    record: { entry, data in flightLog.append(entry, data) },
     note: { note($0) }
 )
 
@@ -132,9 +124,18 @@ final class LinkService {
         }
     }
 
+    /// 記録の始めに、そのときのつながり具合を残す（途中から記録しても、前提が分かるように）。
+    func recordContext() {
+        queue.async {
+            flightLog.event("機体の IP：\(self.droneHost ?? "未設定")")
+            flightLog.event("コントローラー：" + (self.controller.map { $0.vendorName ?? "不明" } ?? "なし"))
+            if self.pilot.estopLatched { flightLog.event("非常停止の旗：立っている") }
+        }
+    }
+
     /// 受信スレッドから呼ぶ。数えるのは queue の上で行う。
     func received(_ data: Data) {
-        flightLog?.append(.received, data)
+        flightLog.append(.received, data)
         let now = DispatchTime.now().uptimeNanoseconds
         queue.async { self.handleLog(data, at: now) }
     }
@@ -218,7 +219,7 @@ final class LinkService {
         drone.lastLogAge = lastLogNanos.map { now > $0 ? Double(now - $0) / 1e9 : 0 }
         status.drone = drone
         status.maxTickLateMs = maxLateMs
-        status.logFile = flightLog?.url.path
+        status.recording = flightLog.status()
 
         if let data = LinkCoding.encode(UIMessage.status(status)) {
             statusSocket.send(data, toPort: LinkPorts.uiStatus)
@@ -236,7 +237,7 @@ final class LinkService {
         if let command {
             let packet = Wire.encodeControl(seq: packetSeq, command)
             droneSocket.send(packet, toHost: host, port: Wire.dronePort)
-            flightLog?.append(.sent, packet)
+            flightLog.append(.sent, packet)
             drone.controlSent += 1
             drone.sending = .control
         } else {
@@ -244,7 +245,7 @@ final class LinkService {
             if seq % watchEveryTicks == 0 {
                 let packet = Wire.encodeWatch(seq: packetSeq)
                 droneSocket.send(packet, toHost: host, port: Wire.dronePort)
-                flightLog?.append(.sent, packet)
+                flightLog.append(.sent, packet)
             }
         }
     }
@@ -276,7 +277,7 @@ let requestThread = Thread {
         switch request {
         case .shutdown:
             note("画面から終了の指示を受けました")
-            flightLog?.flush()
+            flightLog.stop(reason: "アプリの終了")
             exit(0)
         case .clearEstop:
             note("非常停止の旗を下ろします（画面の操作）")
@@ -290,6 +291,18 @@ let requestThread = Thread {
             paramClient.write(writes)
         case .acknowledgeReboot:
             paramClient.acknowledgeReboot()
+        case .startRecording:
+            if flightLog.start() {
+                print("[GSLink] 記録を開始：\(flightLog.status().file ?? "")")
+                service.recordContext()
+                paramClient.recordSnapshot()
+            } else if let error = flightLog.status().error {
+                print("[GSLink] \(error)")
+            }
+        case .stopRecording:
+            if let path = flightLog.stop(reason: "画面の操作") {
+                print("[GSLink] 記録を停止：\(path)")
+            }
         }
     }
 }

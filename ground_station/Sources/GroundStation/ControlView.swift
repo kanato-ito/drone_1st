@@ -636,8 +636,8 @@ private struct DetailsFooter: View {
                 Text(String(format: "スティック（生の値）左 x %+.2f y %+.2f　右 x %+.2f y %+.2f",
                             s.pad.leftX, s.pad.leftY, s.pad.rightX, s.pad.rightY))
             }
-            if let path = link.status?.logFile {
-                Text("記録：\(path)").textSelection(.enabled)
+            if let r = link.status?.recording, let path = r.file {
+                Text((r.active ? "記録中：" : "最後の記録：") + path).textSelection(.enabled)
             }
         }
         .font(.caption.monospacedDigit())
