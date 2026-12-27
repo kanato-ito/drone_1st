@@ -37,7 +37,12 @@ FetchContent_MakeAvailable(ftxui json)
 add_library(console STATIC
     src/app.cpp
     src/big_text.cpp
+    src/boot_painter.cpp
+    src/boot_screen.cpp
+    src/boot_timeline.cpp
     src/details.cpp
+    src/drawing.cpp
+    src/fade.cpp
     src/files.cpp
     src/flight_panel.cpp
     src/flight_view.cpp
@@ -56,6 +61,7 @@ add_library(console STATIC
     src/param_screen.cpp
     src/param_set.cpp
     src/param_table.cpp
+    src/preflight.cpp
     src/screen.cpp
     src/settings_page.cpp
     src/settings_screen.cpp
@@ -79,6 +85,7 @@ target_link_libraries(screen_text PRIVATE console)
 enable_testing()
 add_executable(console_tests
     tests/main.cpp
+    tests/test_boot.cpp
     tests/test_link.cpp
     tests/test_pad.cpp
     tests/test_params.cpp

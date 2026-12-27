@@ -58,13 +58,6 @@ std::optional<double> log_age(const LinkState& link) {
     return *link.status->drone.last_log_age_s + link.status_age_s.value_or(0);
 }
 
-/// 今の状態とみなしてよい、新しいログ。無ければ nullptr。
-const LogRecord* fresh_record(const LinkState& link) {
-    const auto age = log_age(link);
-    if (!age || *age >= kFreshLogS || !link.status->drone.latest) return nullptr;
-    return &*link.status->drone.latest;
-}
-
 bool flying(const LogRecord* record) {
     return record != nullptr && (record->is(DroneState::flight) || record->is(DroneState::descent));
 }
@@ -144,29 +137,8 @@ TonedText recording(const LinkState& link) {
     return {};
 }
 
-/// 通信係とのつながりの警告。無ければ空の文字。
-std::string helper_alert(const LinkState& link) {
-    if (!link.problem.empty()) return link.problem;
-    if (!link.status) {
-        return link.unreadable > 0 ? "通信係の知らせを読めません（swift build をやり直してください）"
-                                   : "通信係を起動しています…";
-    }
-    if (helper_alive(link, kLateS)) return "";
-    return std::format("通信係から {:.1f} 秒届いていません", link.status_age_s.value_or(0));
-}
-
-/// 機体とのつながりの警告。通信係が途切れているときは、そちらだけを知らせる。
-std::string drone_alert(const LinkState& link) {
-    if (!helper_alive(link, kLateS)) return "";
-    if (!link.status->drone.host) return kNoDroneHost;
-    if (!drone_lost(link)) return "";
-    const auto age = log_age(link);
-    return age ? std::format("機体からのログが {:.1f} 秒届いていません", *age)
-               : std::format("機体（{}）からログが届いていません", *link.status->drone.host);
-}
-
 /// 大事な順に並べる。
-std::vector<TonedText> alerts(const LinkState& link, const LogRecord* record, const Limits& limits) {
+std::vector<TonedText> alerts(const LinkState& link, const LogRecord* record) {
     std::vector<TonedText> list;
     const auto add = [&list](bool on, const std::string& text, Tone tone) {
         if (on) list.push_back({text, tone});
@@ -187,14 +159,44 @@ std::vector<TonedText> alerts(const LinkState& link, const LogRecord* record, co
     } else {
         add(!s.recording.active && flying(record), "記録していません", Tone::warning);
     }
-    add(record != nullptr && battery_volts(r) < limits.battery_low_v, "電圧が低い", Tone::warning);
-    add(link.status && !s.controller_connected, "コントローラーがつながっていません", Tone::warning);
+    add(battery_is_low(link), kBatteryLow, Tone::warning);
+    add(link.status && !s.controller_connected, kNoController, Tone::warning);
     // 「見た」を押すまで残る知らせなので、通信断などを「ほか n 件」に隠さないように最後に置く
     add(link.params && link.params->drone_rebooted, "機体が再起動し、パラメータは既定値に戻っています", Tone::warning);
     return list;
 }
 
 }  // namespace
+
+const LogRecord* fresh_record(const LinkState& link) {
+    const auto age = log_age(link);
+    if (!age || *age >= kFreshLogS || !link.status->drone.latest) return nullptr;
+    return &*link.status->drone.latest;
+}
+
+std::string helper_alert(const LinkState& link) {
+    if (!link.problem.empty()) return link.problem;
+    if (!link.status) {
+        return link.unreadable > 0 ? "通信係の知らせを読めません（swift build をやり直してください）"
+                                   : "通信係を起動しています…";
+    }
+    if (helper_alive(link, kLateS)) return "";
+    return std::format("通信係から {:.1f} 秒届いていません", link.status_age_s.value_or(0));
+}
+
+std::string drone_alert(const LinkState& link) {
+    if (!helper_alive(link, kLateS)) return "";
+    if (!link.status->drone.host) return kNoDroneHost;
+    if (!drone_lost(link)) return "";
+    const auto age = log_age(link);
+    return age ? std::format("機体からのログが {:.1f} 秒届いていません", *age)
+               : std::format("機体（{}）からログが届いていません", *link.status->drone.host);
+}
+
+bool battery_is_low(const LinkState& link) {
+    const LogRecord* record = fresh_record(link);
+    return record != nullptr && battery_volts(*record) < read_limits(link.params).battery_low_v;
+}
 
 FlightView make_flight_view(const LinkState& link) {
     const LogRecord* record = fresh_record(link);
@@ -205,7 +207,7 @@ FlightView make_flight_view(const LinkState& link) {
     view.recording = recording(link);
     view.drone_state = drone_state(record);
     view.lights = lights(link, record);
-    view.alerts = alerts(link, record, view.limits);
+    view.alerts = alerts(link, record);
     view.estop = (record != nullptr && record->is(DroneState::estop)) || (link.status && link.status->estop_latched);
     return view;
 }

@@ -60,7 +60,7 @@ void ConsoleApp::run() {
     const Cleanup cleanup(images_, link_);
     images_.start();
     double next = now_ms();
-    splash_ = Splash(next);
+    state_.boot = Boot(next);
     while (!loop.HasQuitted()) {
         tick(loop);
         next = std::max(next + kFrameMs, now_ms());  // 遅れたら、取り戻そうとせず今から数え直す
@@ -76,10 +76,12 @@ void ConsoleApp::tick(ftxui::Loop& loop) {
         for (const LinkRequest& request : state_.on_pad(action, link_.state(), now)) link_.send(request);
     }
     state_.view = make_flight_view(link_.state());
-    state_.layout = choose_layout(TerminalSize::now(), state_.details);
+    terminal_ = TerminalSize::now();
+    state_.layout = choose_layout(terminal_, state_.details);
+    state_.boot_layout = choose_boot_layout(terminal_, static_cast<int>(Preflight::total()));
     state_.params.update(link_.state(), state_.layout.text_columns >= kSideBySideColumns, now);
     state_.drone_host = link_.drone_host();
-    state_.splash = splash_.showing(now, needs_attention(link_.state(), state_.view));
+    state_.boot.update(link_.state(), needs_attention(link_.state(), state_.view), now);
     state_.asking_quit = quit_.asking(now) && may_be_flying(link_.state());
 
     const SynchronizedUpdate update;
@@ -98,20 +100,52 @@ void ConsoleApp::tell_a_button_use(double now_ms) {
     told_a_use_ms_ = now_ms;
 }
 
-/// FTXUI が決めた場所に絵を送る。文字のあとに送るので、文字に上書きされても必ず戻る。
+/// 絵を送る。文字のあとに送るので、文字に上書きされても必ず戻る。
 void ConsoleApp::send_image() {
     if (images_.check_support() == ImageSender::Support::none) {
         throw std::runtime_error("画像の問い合わせに返事がありません。Ghostty で試してください");
     }
-    const ImageSize& size = state_.layout.image;
-    const int columns = image_box_.x_max - image_box_.x_min + 1;
-    const int rows = image_box_.y_max - image_box_.y_min + 1;
+    // 切り替わりの行き先の計器が窓に入らないなら、動きは見せずに、ふだんの画面で知らせる
+    if (state_.boot.switching() && !instruments_fit()) state_.boot.leave();
+    if (state_.boot.showing()) return send_boot_image();
+    // 途中で飛ばしたときは、ロゴが次の絵まで残らないように先に消す。最後まで見せたときは、同じ見た目の絵に替えるだけ
+    if (boot_image_shown_ && state_.boot.cut_short()) hide_image();
+    boot_image_shown_ = false;
+    send_instruments();
+}
+
+void ConsoleApp::send_boot_image() {
+    const bool switching = state_.boot.switching();
+    const BootPicture picture =
+        boot_picture(terminal_, state_.boot_layout, switching ? std::optional(image_place()) : std::nullopt);
+    if (picture.bytes() == 0) return;  // 窓が小さくて、ロゴを出さないとき
+    images_.send(picture.width_px, picture.height_px, picture.place, [&](std::span<std::uint8_t> rgba) {
+        boot_painter_.paint(picture, state_.boot.frame(), !switching, state_.boot.seconds(), state_.view.telemetry,
+                            state_.view.limits, rgba);
+    });
+    image_shown_ = boot_image_shown_ = true;
+}
+
+void ConsoleApp::send_instruments() {
     const bool wanted = state_.shows_instruments();
-    state_.too_small = wanted && (columns < size.columns || rows < size.rows);
+    state_.too_small = wanted && !instruments_fit();
     if (!wanted || state_.too_small) return hide_image();
-    images_.send(state_.view.telemetry, state_.view.limits, size.width_px,
-                 {image_box_.x_min, image_box_.y_min, columns, rows});
+    const int width = state_.layout.image.width_px;
+    images_.send(width, InstrumentPainter::height_for(width), image_place(), [&](std::span<std::uint8_t> rgba) {
+        instruments_.paint(state_.view.telemetry, state_.view.limits, width, rgba);
+    });
     image_shown_ = true;
+}
+
+/// 計器の絵の場所。FTXUI が実際に置いたところ
+kitty::Placement ConsoleApp::image_place() const {
+    return {image_box_.x_min, image_box_.y_min, image_box_.x_max - image_box_.x_min + 1,
+            image_box_.y_max - image_box_.y_min + 1};
+}
+
+bool ConsoleApp::instruments_fit() const {
+    const kitty::Placement place = image_place();
+    return place.columns >= state_.layout.image.columns && place.rows >= state_.layout.image.rows;
 }
 
 void ConsoleApp::hide_image() {
@@ -132,6 +166,8 @@ bool ConsoleApp::on_event(const ftxui::Event& event) {
 void ConsoleApp::on_key(const ftxui::Event& event) {
     if (event == ftxui::Event::CtrlC) {
         if (quit_.press(now_ms(), may_be_flying(link_.state()))) app_.Exit();
+    } else if (state_.on_boot_key(event)) {
+        return;
     } else if (state_.page_takes_all_keys() || !on_global_key(event)) {
         on_page_key(event);
     }

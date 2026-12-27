@@ -13,7 +13,9 @@
 inline ScreenState make_screen_state(int columns, int rows, const LinkState& link, bool details = false) {
     ScreenState state;
     state.details = details;
-    state.layout = choose_layout({columns, rows, 16, 34.4}, details);
+    const TerminalSize terminal{columns, rows, 16, 34.4};
+    state.layout = choose_layout(terminal, details);
+    state.boot_layout = choose_boot_layout(terminal, static_cast<int>(Preflight::total()));
     state.view = make_flight_view(link);
     return state;
 }

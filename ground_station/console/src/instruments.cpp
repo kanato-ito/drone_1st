@@ -4,7 +4,10 @@
 #include <cmath>
 #include <format>
 #include <numbers>
-#include <stdexcept>
+
+#include "drawing.hpp"
+
+using namespace drawing;
 
 namespace {
 
@@ -15,12 +18,10 @@ constexpr double kScaleRadius = kCenter - 14;    ///< 上の弧の目盛りの�
 constexpr double kPitchScale = kCenter / 45;     ///< ピッチ 1° の長さ（上下 ±45° が見える）
 constexpr double kYawSpan = 90;                  ///< ヨーの帯に見える範囲（左右それぞれ）[°]
 constexpr double kYawScale = kCenter / kYawSpan; ///< ヨー 1° の長さ
+constexpr double kCorner = 14;                   ///< 姿勢計の角の丸み
 
 // ---- 色 ----
 
-struct Color {
-    double r, g, b, a = 1;
-};
 constexpr Color kSky{0.20, 0.45, 0.78};
 constexpr Color kGround{0.52, 0.34, 0.17};
 constexpr Color kSymbol{1.0, 0.82, 0.10};
@@ -33,54 +34,6 @@ constexpr Color kGray{0.6, 0.6, 0.6};
 constexpr Color kShade{0, 0, 0, 0.55};  ///< ログが無いときにかぶせる
 constexpr Color kOrange{1.0, 0.573, 0.188};
 constexpr Color kRed{1.0, 0.259, 0.271};
-
-/// 塗る色と線の色を、両方いっぺんに決める。
-void set_color(CGContextRef c, const Color& color) {
-    CGContextSetRGBFillColor(c, color.r, color.g, color.b, color.a);
-    CGContextSetRGBStrokeColor(c, color.r, color.g, color.b, color.a);
-}
-
-// ---- 線と形 ----
-
-struct Dash {
-    double on = 0;  ///< 0 なら実線
-    double off = 0;
-};
-
-void set_line(CGContextRef c, double width, Dash dash = {}) {
-    const CGFloat lengths[] = {dash.on, dash.off};
-    CGContextSetLineWidth(c, width);
-    CGContextSetLineDash(c, 0, lengths, dash.on > 0 ? 2 : 0);
-}
-
-void line(CGContextRef c, double x1, double y1, double x2, double y2) {
-    CGContextMoveToPoint(c, x1, y1);
-    CGContextAddLineToPoint(c, x2, y2);
-    CGContextStrokePath(c);
-}
-
-/// 頂点が (x, top) で、下へ広がる三角形の道筋を作る。
-void add_triangle(CGContextRef c, double x, double top, double half_width, double height) {
-    CGContextMoveToPoint(c, x, top);
-    CGContextAddLineToPoint(c, x - half_width, top + height);
-    CGContextAddLineToPoint(c, x + half_width, top + height);
-    CGContextClosePath(c);
-}
-
-void add_rounded_rect(CGContextRef c, CGRect rect, double radius) {
-    const CGFloat left = CGRectGetMinX(rect), right = CGRectGetMaxX(rect);
-    const CGFloat top = CGRectGetMinY(rect), bottom = CGRectGetMaxY(rect);
-    CGContextMoveToPoint(c, left + radius, top);
-    CGContextAddArcToPoint(c, right, top, right, bottom, radius);
-    CGContextAddArcToPoint(c, right, bottom, left, bottom, radius);
-    CGContextAddArcToPoint(c, left, bottom, left, top, radius);
-    CGContextAddArcToPoint(c, left, top, right, top, radius);
-    CGContextClosePath(c);
-}
-
-void fill_circle(CGContextRef c, double x, double y, double radius) {
-    CGContextFillEllipseInRect(c, CGRectMake(x - radius, y - radius, radius * 2, radius * 2));
-}
 
 /// 姿勢計の中心のまわりに回す。y が下向きなので、+ が時計回り。
 void rotate_about_center(CGContextRef c, double degrees) {
@@ -192,8 +145,7 @@ int wrap_degrees(int degrees) {
 int InstrumentPainter::height_for(int width) { return static_cast<int>(std::lround(width * kHeight / kWidth)); }
 
 InstrumentPainter::InstrumentPainter()
-    : color_space_(CGColorSpaceCreateWithName(kCGColorSpaceSRGB)),
-      small_font_(system_font(10, kRegular)),
+    : small_font_(system_font(10, kRegular)),
       small_medium_font_(system_font(10, kMedium)),
       small_bold_font_(system_font(10, kBold)),
       large_bold_font_(system_font(17, kBold)) {}
@@ -201,24 +153,18 @@ InstrumentPainter::InstrumentPainter()
 void InstrumentPainter::paint(const std::optional<Telemetry>& telemetry, const Limits& limits, int width,
                               std::span<std::uint8_t> rgba) const {
     const int height = height_for(width);
-    const std::size_t bytes_per_row = static_cast<std::size_t>(width) * 4;
-    if (rgba.size() < bytes_per_row * static_cast<std::size_t>(height)) {
-        throw std::invalid_argument("絵の置き場所が小さい");
-    }
-    const Context context(CGBitmapContextCreate(rgba.data(), width, height, 8, bytes_per_row, color_space_.get(),
-                                                static_cast<CGBitmapInfo>(kCGImageAlphaPremultipliedLast)));
-    if (!context) throw std::runtime_error("絵を描く準備ができない");
-    CGContextRef c = context.get();
+    const Context context = make_context(width, height, rgba);
+    CGContextScaleCTM(context.get(), width / kWidth, height / kHeight);
+    draw(context.get(), telemetry, limits);
+}
 
-    // 左上を (0, 0)、y を下向きにして、幅を kWidth とみなす
-    CGContextClearRect(c, CGRectMake(0, 0, width, height));
-    CGContextTranslateCTM(c, 0, height);
-    CGContextScaleCTM(c, width / kWidth, -height / kHeight);
-
+void InstrumentPainter::draw(CGContextRef c, const std::optional<Telemetry>& telemetry, const Limits& limits,
+                             const InstrumentReveal& reveal) const {
     const Telemetry shown = telemetry.value_or(Telemetry{});
-    attitude_indicator(c, shown, limits);
-    {
+    attitude_indicator(c, shown, limits, reveal);
+    if (reveal.yaw > 0) {
         const SavedState saved(c);
+        const Layer layer(c, reveal.yaw);
         CGContextTranslateCTM(c, 0, kSide + kGap);
         yaw_tape(c, shown);
     }
@@ -228,7 +174,7 @@ void InstrumentPainter::paint(const std::optional<Telemetry>& telemetry, const L
 /// 2つの計器を暗くして、「ログなし」と書く。
 void InstrumentPainter::no_log(CGContextRef c) const {
     set_color(c, kShade);
-    add_rounded_rect(c, CGRectMake(0, 0, kSide, kSide), 14);
+    add_rounded_rect(c, CGRectMake(0, 0, kSide, kSide), kCorner);
     add_rounded_rect(c, CGRectMake(0, kSide + kGap, kSide, kTapeHeight), 6);
     CGContextFillPath(c);
     set_color(c, kGray);
@@ -237,48 +183,60 @@ void InstrumentPainter::no_log(CGContextRef c) const {
 
 // ---- 姿勢計 ----
 
-void InstrumentPainter::attitude_indicator(CGContextRef c, const Telemetry& t, const Limits& limits) const {
-    const CGRect frame = CGRectMake(0, 0, kSide, kSide);
+void InstrumentPainter::attitude_indicator(CGContextRef c, const Telemetry& t, const Limits& limits,
+                                           const InstrumentReveal& reveal) const {
+    const double half = kCenter * reveal.open;  // 真ん中の線から上下へ、この長さだけ見せる
+    const CGRect frame = CGRectMake(0, kCenter - half, kSide, half * 2);
+    const double corner = std::min(kCorner, half);
+    // ピッチは + が機首下げ。機首が下がると、境目は上がる（y が小さくなる）
+    const double horizon_y = kCenter - t.attitude.pitch * kDegrees * kPitchScale;
     {
         const SavedState saved(c);
-        add_rounded_rect(c, frame, 14);
+        add_rounded_rect(c, frame, corner);
         CGContextClip(c);
-        horizon(c, t);
-        roll_scale(c, limits);
-        aircraft(c, t.target.roll * kDegrees, true);
-        aircraft(c, t.attitude.roll * kDegrees, false);
-        set_color(c, kDimWhite);
-        text(c, small_bold_font_, "L", 10, kCenter - 30, Align::left);
-        text(c, small_bold_font_, "R", kSide - 10, kCenter - 30, Align::right);
+        horizon(c, horizon_y);
+        if (reveal.marks > 0) {
+            const Layer layer(c, reveal.marks);
+            ladder(c, horizon_y);
+            target_horizon(c, t);
+            roll_scale(c, limits);
+            aircraft(c, t.target.roll * kDegrees, true);
+            aircraft(c, t.attitude.roll * kDegrees, false);
+            set_color(c, kDimWhite);
+            text(c, small_bold_font_, "L", 10, kCenter - 30, Align::left);
+            text(c, small_bold_font_, "R", kSide - 10, kCenter - 30, Align::right);
+        }
     }
+    if (reveal.marks <= 0) return;
+    const Layer layer(c, reveal.marks);
     set_color(c, kFrame);
     set_line(c, 2);
-    add_rounded_rect(c, frame, 14);
+    add_rounded_rect(c, frame, corner);
     CGContextStrokePath(c);
 }
 
-void InstrumentPainter::horizon(CGContextRef c, const Telemetry& t) const {
-    // ピッチは + が機首下げ。機首が下がると、境目は上がる（y が小さくなる）
-    const double horizon_y = kCenter - t.attitude.pitch * kDegrees * kPitchScale;
-    const double target_y = kCenter - t.target.pitch * kDegrees * kPitchScale;
-
+/// 空と地面と、その境目の太線
+void InstrumentPainter::horizon(CGContextRef c, double horizon_y) const {
     set_color(c, kSky);
     CGContextFillRect(c, CGRectMake(0, 0, kSide, kSide));
     set_color(c, kGround);
     CGContextFillRect(c, CGRectMake(0, horizon_y, kSide, std::max(0.0, kSide - horizon_y)));
-    ladder(c, horizon_y);
-
-    // 目標の境目（点線）
-    set_color(c, kTarget);
-    set_line(c, 2, {8, 5});
-    line(c, 0, target_y, kSide, target_y);
+    set_color(c, kWhite);
+    set_line(c, kHorizonWidth);
+    line(c, 0, horizon_y, kSide, horizon_y);
 }
 
-/// 境目の太線と、10° ごとの横線（境目より上は実線、下は点線）
+/// 目標の境目（点線）
+void InstrumentPainter::target_horizon(CGContextRef c, const Telemetry& t) const {
+    const double y = kCenter - t.target.pitch * kDegrees * kPitchScale;
+    set_color(c, kTarget);
+    set_line(c, 2, {8, 5});
+    line(c, 0, y, kSide, y);
+}
+
+/// 10° ごとの横線（境目より上は実線、下は点線）
 void InstrumentPainter::ladder(CGContextRef c, double horizon_y) const {
     set_color(c, kWhite);
-    set_line(c, 2);
-    line(c, 0, horizon_y, kSide, horizon_y);
     for (int degrees = -40; degrees <= 40; degrees += 10) {
         if (degrees == 0) continue;
         const double y = horizon_y - degrees * kPitchScale;

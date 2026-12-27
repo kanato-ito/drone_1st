@@ -31,6 +31,7 @@ LinkState state_from(const std::string& status_name) {
 }
 
 int main() {
+    test_boot();
     test_link();
     test_view();
     test_pad();
