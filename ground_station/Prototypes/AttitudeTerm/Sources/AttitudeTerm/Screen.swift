@@ -23,26 +23,19 @@ enum Screen {
         line(7, 3, "\u{1b}[1;38;5;135m▶ [1] Flight\u{1b}[0m   " + dim("[2] Params   [3] Settings"))
         line(9, 3, heading("Attitude"))
 
-        let d = 180 / Float.pi
-        line(top, x, heading("Angle"))
-        line(top + 1, x, label("roll ") + value(String(format: "%+6.1f°", a.roll * d)) + target(a.targetRoll * d))
-        line(top + 2, x, label("pitch") + value(String(format: "%+6.1f°", a.pitch * d)) + target(a.targetPitch * d))
-
-        line(top + 3, x, label("yaw  ") + value(String(format: "%+6.1f°", a.yaw * d)) + target(a.targetYaw * d))
-
-        line(top + 5, x, heading("Motors") + dim("  (dummy)"))
+        line(top, x, heading("Motors") + dim("  (dummy)"))
         for i in 0..<4 {
             let side: Float = i < 2 ? 1 : -1
             let duty = 0.30 + 0.12 * side * a.roll + 0.10 * (i % 2 == 0 ? 1 : -1) * a.pitch
-            line(top + 6 + i, x, label("M\(i + 1)") + " " + bar(duty / 0.6) + value(String(format: " %.2f", duty)))
+            line(top + 1 + i, x, label("M\(i + 1)") + " " + bar(duty / 0.6) + value(String(format: " %.2f", duty)))
         }
 
-        line(top + 11, x, heading("Measure") + dim("  \(options.medium.rawValue)  \(pixels)x\(Int((Double(pixels) * InstrumentPanel.size.height / InstrumentPanel.size.width).rounded())) px"))
-        line(top + 12, x, label("fps   ") + value(String(format: "%5.1f", elapsed > 0 ? Double(stats.frames) / elapsed : 0)) + dim(" / \(options.fps)"))
-        line(top + 13, x, label("render") + value(String(format: "%5.1f ms", stats.render.last)))
-        line(top + 14, x, label("reply ") + value(String(format: "%5.1f ms", stats.reply.last)))
-        line(top + 15, x, label("skip  ") + value("\(stats.skipped)") + label("  err ") + value("\(stats.errors)"))
-        if stats.errors > 0 { line(top + 16, x, "\u{1b}[38;5;196m\(stats.lastError.prefix(18))") }
+        line(top + 6, x, heading("Measure") + dim("  \(options.medium.rawValue)  \(pixels)x\(Int((Double(pixels) * InstrumentPanel.size.height / InstrumentPanel.size.width).rounded())) px"))
+        line(top + 7, x, label("fps   ") + value(String(format: "%5.1f", elapsed > 0 ? Double(stats.frames) / elapsed : 0)) + dim(" / \(options.fps)"))
+        line(top + 8, x, label("render") + value(String(format: "%5.1f ms", stats.render.last)))
+        line(top + 9, x, label("reply ") + value(String(format: "%5.1f ms", stats.reply.last)))
+        line(top + 10, x, label("skip  ") + value("\(stats.skipped)") + label("  err ") + value("\(stats.errors)"))
+        if stats.errors > 0 { line(top + 11, x, "\u{1b}[38;5;196m\(stats.lastError.prefix(18))") }
 
         s += "\u{1b}[\(bottom);3H" + dim("q: quit | m: png/shm | +/-: fps | space: \(paused ? "resume" : "pause")") + "\u{1b}[0m\u{1b}[K"
         return s
@@ -52,7 +45,6 @@ enum Screen {
     private static func label(_ t: String) -> String { "\u{1b}[38;5;244m\(t)\u{1b}[0m" }
     private static func value(_ t: String) -> String { "\u{1b}[38;5;252m\(t)\u{1b}[0m" }
     private static func dim(_ t: String) -> String { "\u{1b}[38;5;60m\(t)\u{1b}[0m" }
-    private static func target(_ v: Float) -> String { "\u{1b}[38;5;213m" + String(format: " → %+5.1f°", v) + "\u{1b}[0m" }
 
     private static func bar(_ ratio: Float) -> String {
         let n = Int((min(max(ratio, 0), 1) * 10).rounded())
