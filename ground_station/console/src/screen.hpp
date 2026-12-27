@@ -8,6 +8,7 @@
 #include "layout.hpp"
 #include "files.hpp"
 #include "link_client.hpp"
+#include "pad_input.hpp"
 #include "param_page.hpp"
 #include "settings_page.hpp"
 
@@ -32,6 +33,9 @@ struct ScreenState {
         return (page == Page::params && params.takes_all_keys()) ||
                (page == Page::settings && settings.takes_all_keys());
     }
+
+    /// コントローラーの操作。画面の切り替えはどの画面でも、ほかは Params だけで効く。
+    void on_pad(PadAction action, const LinkState& link);
 
     bool shows_instruments() const { return page == Page::flight && !splash && layout.instruments; }
 };

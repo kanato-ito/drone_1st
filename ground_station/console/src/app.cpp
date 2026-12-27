@@ -71,6 +71,7 @@ void ConsoleApp::run() {
 void ConsoleApp::tick(ftxui::Loop& loop) {
     const double now = now_ms();
     link_.update(now);
+    for (const PadAction action : pad_.update(pad_state(link_.state()), now)) state_.on_pad(action, link_.state());
     state_.view = make_flight_view(link_.state());
     state_.layout = choose_layout(TerminalSize::now(), state_.details);
     state_.params.update(link_.state(), state_.layout.text_columns >= kSideBySideColumns);

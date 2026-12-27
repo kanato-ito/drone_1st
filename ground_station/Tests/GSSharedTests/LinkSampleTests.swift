@@ -146,6 +146,10 @@ final class LinkSampleTests: XCTestCase {
         s.pad.leftX = -0.25
         s.pad.rightY = 0.5
         s.pad.buttonA = true
+        s.pad.rightShoulder = true
+        s.pad.dpadLeft = true
+        s.pad.leftTrigger = 0.25
+        s.pad.rightTrigger = 0.75
         var c = ControlCommand()
         c.roll = 0.125
         c.throttle = 0.5

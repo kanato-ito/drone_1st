@@ -131,6 +131,14 @@ Element bottom_row(const ScreenState& state) {
 
 }  // namespace
 
+void ScreenState::on_pad(PadAction action, const LinkState& link) {
+    if (action != PadAction::next_page) {
+        if (page == Page::params) params.on_pad(action, link);
+    } else if (!page_takes_all_keys()) {
+        page = page == Page::flight ? Page::params : page == Page::params ? Page::settings : Page::flight;
+    }
+}
+
 Element build_screen(const ScreenState& state, const LinkState& link, const ImageCounts& images,
                      ftxui::Box& image_box) {
     if (state.splash) return logo() | ftxui::center;

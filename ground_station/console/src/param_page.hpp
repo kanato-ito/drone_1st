@@ -3,6 +3,7 @@
 #include <ftxui/component/event.hpp>
 
 #include "flight_view.hpp"
+#include "pad_input.hpp"
 #include "param_cursor.hpp"
 #include "param_edits.hpp"
 #include "param_set.hpp"
@@ -37,6 +38,10 @@ public:
     /// キーが押された。機体へ送るものがあれば返す。
     std::vector<LinkRequest> on_key(const ftxui::Event& key, const LinkState& link, std::time_t now);
 
+    /// コントローラーの操作。欄を選ぶ・増減する・一覧を送る、だけ。
+    /// 送信・上書き・読み込みは、コントローラーではできない（機体へ送るものを返さない）。
+    void on_pad(PadAction action, const LinkState& link);
+
     /// すべてのキーをこの画面が受けるか（入力・確認・一覧の間は、1/2/3 などを画面の操作にしない）。
     bool takes_all_keys() const { return mode_ != Mode::browse; }
 
@@ -62,6 +67,7 @@ private:
     void on_overwrite_key(const ftxui::Event& key, const LinkState& link, std::time_t now);
     void on_choose_key(const ftxui::Event& key, const LinkState& link);
 
+    void clear_notice();
     bool changeable(const LinkState& link);
     void step(int direction, const LinkState& link);
     void begin_input(const LinkState& link);

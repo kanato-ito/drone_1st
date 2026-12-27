@@ -13,15 +13,16 @@ const ParamEntries& entries_of(const LinkState& link) {
 void ParamPage::update(const LinkState& link, bool side_by_side) {
     side_by_side_ = side_by_side;
     edits_.reconcile(entries_of(link));
-    if (notice_is_blocker_ && param_change_blocker(link).empty()) {
-        notice_ = {};
-        notice_is_blocker_ = false;
-    }
+    if (notice_is_blocker_ && param_change_blocker(link).empty()) clear_notice();
+}
+
+void ParamPage::clear_notice() {
+    notice_ = {};
+    notice_is_blocker_ = false;
 }
 
 std::vector<LinkRequest> ParamPage::on_key(const Event& key, const LinkState& link, std::time_t now) {
-    notice_ = {};
-    notice_is_blocker_ = false;
+    clear_notice();
     switch (mode_) {
         case Mode::browse: return on_browse_key(key, link, now);
         case Mode::input: on_input_key(key, link); break;
@@ -31,6 +32,26 @@ std::vector<LinkRequest> ParamPage::on_key(const Event& key, const LinkState& li
         case Mode::choose_set: on_choose_key(key, link); break;
     }
     return {};
+}
+
+void ParamPage::on_pad(PadAction action, const LinkState& link) {
+    if (mode_ == Mode::confirm || mode_ == Mode::choose_set) {
+        const std::size_t rows = mode_ == Mode::confirm ? confirming_.size() : set_names_.size();
+        if (action == PadAction::up) move_list(Event::ArrowUp, rows);
+        if (action == PadAction::down) move_list(Event::ArrowDown, rows);
+        return;
+    }
+    if (mode_ != Mode::browse) return;  // 文字の入力中と、上書きの確認中は使わない
+    clear_notice();
+    switch (action) {
+        case PadAction::up: return cursor_.move(ParamCursor::Move::up, side_by_side_);
+        case PadAction::down: return cursor_.move(ParamCursor::Move::down, side_by_side_);
+        case PadAction::left: return cursor_.move(ParamCursor::Move::left, side_by_side_);
+        case PadAction::right: return cursor_.move(ParamCursor::Move::right, side_by_side_);
+        case PadAction::decrease: return step(-1, link);
+        case PadAction::increase: return step(+1, link);
+        case PadAction::next_page: return;  // 画面の切り替えは ScreenState::on_pad
+    }
 }
 
 // ---- 欄を選んでいるとき ----

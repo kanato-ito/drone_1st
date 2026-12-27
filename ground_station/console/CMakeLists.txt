@@ -49,6 +49,7 @@ add_library(console STATIC
     src/link_client.cpp
     src/link_json.cpp
     src/options.cpp
+    src/pad_input.cpp
     src/param_cursor.cpp
     src/param_edits.cpp
     src/param_page.cpp
@@ -79,6 +80,7 @@ enable_testing()
 add_executable(console_tests
     tests/main.cpp
     tests/test_link.cpp
+    tests/test_pad.cpp
     tests/test_params.cpp
     tests/test_screen.cpp
     tests/test_terminal.cpp

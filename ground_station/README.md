@@ -78,3 +78,5 @@ A を押すとアーム（スロットル 0 のとき）、コントローラー
 | アーム要求 | A を押している間 |
 | ディスアーム | X |
 | PID への取り上げ | Y |
+
+RB・十字キー・RT/LT は drone_console の画面の操作に使い、機体へ送る操縦には影響しない（[console/README.md](console/README.md)）。

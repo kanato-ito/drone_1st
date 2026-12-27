@@ -7,6 +7,7 @@
 
 #include "image_sender.hpp"
 #include "link_client.hpp"
+#include "pad_input.hpp"
 #include "quit_confirmation.hpp"
 #include "screen.hpp"
 #include "splash.hpp"
@@ -39,6 +40,7 @@ private:
     ImageSender images_;
     QuitConfirmation quit_;
     Splash splash_;
+    PadInput pad_;
     ScreenState state_;
     ftxui::Box image_box_;
     bool image_shown_ = false;

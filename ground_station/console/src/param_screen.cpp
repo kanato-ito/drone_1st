@@ -57,7 +57,8 @@ Element state_row(const LinkState& link) {
     const std::string blocker = param_change_blocker(link);
     if (!blocker.empty()) return colored(blocker, kOrange);
     return hbox({colored("ready to change", kGreen), text("   "), text("    ") | ftxui::bgcolor(kField),
-                 dim_text(" editable")});
+                 dim_text(" editable"),
+                 dim_text(pad_state(link) ? "   RB: next tab  D-pad: move  LT/RT: -/+" : "")});
 }
 
 // ---- 1つの欄 ----

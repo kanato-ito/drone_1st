@@ -64,6 +64,17 @@ struct Sticks {
     double right_y = 0;
 };
 
+/// コントローラーのうち、画面の操作に使うボタン。操縦のボタン（A/B/X/Y/LB）は、重ねて使わないように入れていない。
+struct ScreenButtons {
+    bool right_shoulder = false;
+    bool dpad_up = false;
+    bool dpad_down = false;
+    bool dpad_left = false;
+    bool dpad_right = false;
+    double left_trigger = 0;  ///< 引き具合。0〜1
+    double right_trigger = 0;
+};
+
 /// 機体とのやり取りの様子（DroneLinkStatus）
 struct DroneLink {
     std::optional<std::string> host;  ///< 送り先の機体の IP（未設定なら無い）
@@ -92,6 +103,7 @@ struct LinkStatus {
     std::optional<std::string> controller_name;
     std::uint32_t controller_disconnects = 0;
     Sticks sticks;
+    ScreenButtons screen_buttons;
     std::optional<ControlCommand> command;  ///< コントローラーが無ければ無い
     bool estop_latched = false;             ///< 非常停止の旗を送り続けている
     double max_tick_late_ms = 0;

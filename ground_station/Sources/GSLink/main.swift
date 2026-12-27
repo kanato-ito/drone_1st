@@ -261,6 +261,13 @@ final class LinkService {
         s.buttonX = pad.buttonX.isPressed
         s.buttonY = pad.buttonY.isPressed
         s.leftShoulder = pad.leftShoulder.isPressed
+        s.rightShoulder = pad.rightShoulder.isPressed
+        s.dpadUp = pad.dpad.up.isPressed
+        s.dpadDown = pad.dpad.down.isPressed
+        s.dpadLeft = pad.dpad.left.isPressed
+        s.dpadRight = pad.dpad.right.isPressed
+        s.leftTrigger = pad.leftTrigger.value
+        s.rightTrigger = pad.rightTrigger.value
         return s
     }
 }
