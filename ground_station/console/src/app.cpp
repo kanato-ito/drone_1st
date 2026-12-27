@@ -89,7 +89,7 @@ void ConsoleApp::tick(ftxui::Loop& loop) {
     if (!loop.HasQuitted()) send_image();
 }
 
-/// A を画面で使うかを、変わったときと 0.1 秒ごとに通信係へ伝える（途切れると、A はアームに戻る）。
+/// A を画面で使うかを、変わったときと 0.1 秒ごとに通信係へ伝える（「使う」が途切れると、A はどちらにも効かなくなる）。
 void ConsoleApp::tell_a_button_use(double now_ms) {
     const bool on = state_.uses_a_button();
     if (told_a_use_ == on && now_ms - told_a_use_ms_ < kTellAUseMs) return;

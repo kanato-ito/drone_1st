@@ -75,15 +75,56 @@ final class AButtonRouterTests: XCTestCase {
         for _ in 0..<10 { XCTAssertFalse(rig.tick(use: true, pressA).screenA) }
     }
 
-    /// 画面の指示が 0.3 秒途切れたら操縦に戻る。途切れたときに押していた A は、アームにならない。
-    func testRequestTimesOut() {
+    /// 画面の指示が 0.3 秒途切れたら、A はどちらにも効かない。いつまで待っても、押し直しても、アームにならない。
+    func testLostRequestReachesNobody() {
+        var rig = Rig()
+        for _ in 0..<5 { _ = rig.tick(use: true, pressA) }
+        for _ in 0..<13 { XCTAssertFalse(rig.tick(pressA).flags.contains(.armRequest)) } // 0.26 秒：まだ画面
+        XCTAssertTrue(rig.tick(pressA).screenA)
+        _ = rig.tick()
+        for i in 0..<500 {
+            let r = rig.tick { $0.buttonA = i % 3 != 0 }
+            XCTAssertTrue(!r.flags.contains(.armRequest) && !r.screenA)
+        }
+        // 「使わない」とはっきり届いたら操縦に戻る。押したままの A は、離すまで効かない
+        _ = rig.tick(pressA)
+        XCTAssertFalse(rig.tick(use: false, pressA).flags.contains(.armRequest))
+        XCTAssertFalse(rig.tick(pressA).flags.contains(.armRequest))
+        _ = rig.tick()
+        XCTAssertTrue(rig.tick(pressA).flags.contains(.armRequest))
+    }
+
+    /// 途切れたあとに「使う」がまた届いたら画面に戻る。押したままの A は、離すまで決定にならない。
+    func testRequestResumes() {
+        var rig = Rig()
+        _ = rig.tick(use: true)
+        for _ in 0..<50 { _ = rig.tick(pressA) }
+        for _ in 0..<5 {
+            let r = rig.tick(use: true, pressA)
+            XCTAssertTrue(!r.screenA && !r.flags.contains(.armRequest))
+        }
+        _ = rig.tick(use: true)
+        XCTAssertTrue(rig.tick(use: true, pressA).screenA)
+    }
+
+    /// 境目は 0.3 秒ちょうどのあたり。
+    func testTimeoutEdge() {
         var router = AButtonRouter()
         router.request(true, now: 10)
         XCTAssertTrue(router.route(pressed: true, now: 10.29).screen)
-        let held = router.route(pressed: true, now: 10.31)
-        XCTAssertFalse(held.pilot || held.screen)
-        _ = router.route(pressed: false, now: 10.33)
-        XCTAssertTrue(router.route(pressed: true, now: 10.35).pilot)
+        let late = router.route(pressed: true, now: 10.31)
+        XCTAssertFalse(late.pilot || late.screen)
+    }
+
+    /// 途切れている間も、B は必ず非常停止、X は必ずディスアーム。
+    func testEstopAndDisarmWhileRequestIsLost() {
+        for heldA in [false, true] {
+            var rig = Rig()
+            _ = rig.tick(use: true)
+            for _ in 0..<50 { _ = rig.tick { $0.buttonA = heldA } }
+            XCTAssertTrue(rig.tick { $0.buttonA = heldA; $0.buttonX = true }.flags.contains(.disarm))
+            XCTAssertTrue(rig.tick { $0.buttonA = heldA; $0.buttonB = true }.flags.contains(.estop))
+        }
     }
 
     /// 画面が A をどう使っていても、A が押されていてもいなくても、B は必ず非常停止、X は必ずディスアーム。
