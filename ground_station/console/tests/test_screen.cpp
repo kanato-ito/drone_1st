@@ -118,7 +118,10 @@ void test_other_pages() {
     }
     state.page = Page::flight;
     state.splash = true;
-    check(count(joined(80, 24, state, link), "█▀▄ █▀▄ █▀█") == 1 && !state.shows_instruments(), "起動してすぐのロゴ");
+    const std::string logo = joined(80, 24, state, link);
+    bool only_logo = count(logo, "█▀▄ █▀▄ █▀█") == 1 && !state.shows_instruments();
+    for (const std::string& word : kAlways) only_logo = only_logo && count(logo, word) == 0;
+    check(only_logo, "起動してすぐは、ロゴだけを出す（上の行もキーの説明も無い）");
     state.splash = false;
     state.asking_quit = true;
     check(count(joined(80, 24, state, link), "もう一度 Ctrl+C で終わります") == 1, "終わるときの確認が 80 文字に入る");

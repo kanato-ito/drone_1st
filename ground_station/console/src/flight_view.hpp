@@ -61,5 +61,8 @@ FlightView make_flight_view(const LinkState& link);
 /// 最後に分かった状態が、飛行か非常時降下か。ログが古くて今の状態が分からないときも、最後の値で答える。
 bool may_be_flying(const LinkState& link);
 
+/// 起動してすぐのロゴをやめて、すぐ見せるべきか：非常停止・飛行中かもしれない・通信係を起動できない
+bool needs_attention(const LinkState& link, const FlightView& view);
+
 /// 理由と警告を、width 文字の行に詰める。lines 行に入らない分は、最後の行の終わりに「ほか n 件」と出す。
 std::vector<std::vector<TonedText>> pack_alerts(const std::vector<TonedText>& alerts, int width, int lines);

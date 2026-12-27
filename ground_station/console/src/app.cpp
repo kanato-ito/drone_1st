@@ -15,7 +15,6 @@
 namespace {
 
 constexpr double kFrameMs = 1000.0 / 30;  ///< 1秒に30コマ
-constexpr double kSplashMs = 1500;        ///< 起動してすぐにロゴを出す時間
 constexpr double kHelperAliveS = 1.0;     ///< 通信係の知らせがこれより古ければ、記録のキーは効かない（Swift の画面と同じ）
 
 /// 画面を1つにまとめて見せる（同期更新）。始めから終わりまでの間は、途中の様子が出ない。
@@ -57,8 +56,8 @@ void ConsoleApp::run() {
     ftxui::Loop loop(&app_, view);  // できると端末が切り替わり、壊れると元に戻る
     const Cleanup cleanup(images_, link_);
     images_.start();
-    started_ms_ = now_ms();
-    double next = started_ms_;
+    double next = now_ms();
+    splash_ = Splash(next);
     while (!loop.HasQuitted()) {
         tick(loop);
         next = std::max(next + kFrameMs, now_ms());  // 遅れたら、取り戻そうとせず今から数え直す
@@ -72,7 +71,7 @@ void ConsoleApp::tick(ftxui::Loop& loop) {
     link_.update(now);
     state_.view = make_flight_view(link_.state());
     state_.layout = choose_layout(TerminalSize::now(), state_.details);
-    state_.splash = now - started_ms_ < kSplashMs;
+    state_.splash = splash_.showing(now, needs_attention(link_.state(), state_.view));
     state_.asking_quit = quit_.asking(now) && may_be_flying(link_.state());
 
     const SynchronizedUpdate update;

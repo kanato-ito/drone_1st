@@ -5,6 +5,7 @@
 #include "check.hpp"
 #include "flight_view.hpp"
 #include "quit_confirmation.hpp"
+#include "splash.hpp"
 
 namespace {
 
@@ -128,6 +129,27 @@ void test_quit() {
     check(quit.press(7001, true), "3秒以内にもう一度押せば終わる");
 }
 
+void test_splash() {
+    const auto attention = [](const LinkState& link) { return needs_attention(link, make_flight_view(link)); };
+    LinkState failed;
+    check(!attention(failed) && !attention(state_from("status_empty")) && !attention(state_with(DroneState::standby)),
+          "つながる前・待機では、ロゴをやめない");
+    failed.problem = "通信係を起動できません";
+    check(attention(failed), "通信係を起動できなければ、ロゴをやめる");
+    check(attention(state_with(DroneState::flight)) && attention(state_with(DroneState::descent)),
+          "飛行中・非常時降下なら、ロゴをやめる");
+    check(attention(state_with(DroneState::estop)), "機体が非常停止なら、ロゴをやめる");
+    LinkState latched = state_with(DroneState::standby);
+    latched.status->estop_latched = true;
+    check(attention(latched), "非常停止を送信中なら、ロゴをやめる");
+
+    Splash splash(1000);
+    check(splash.showing(1000, false) && splash.showing(2499, false) && !splash.showing(2500, false),
+          "ロゴは 1.5 秒で終わる");
+    Splash cut(1000);
+    check(!cut.showing(1100, true) && !cut.showing(1200, false), "途中でやめたロゴは、もう出さない");
+}
+
 void test_pack_alerts() {
     const std::vector<TonedText> alerts = {{"ああああ", {}}, {"いいいい", {}}, {"うううう", {}}, {"ええええ", {}}};
     const auto text = [](const std::vector<TonedText>& line) {
@@ -157,5 +179,6 @@ void test_view() {
     test_params();
     test_unknown_numbers();
     test_quit();
+    test_splash();
     test_pack_alerts();
 }

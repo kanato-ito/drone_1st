@@ -63,6 +63,7 @@ build/drone_console             # Ctrl+C で終わる
 | `src/main.cpp`・`src/options.*`・`src/files.*` | 始める前の準備：引数、設定、通信係を探す |
 | `src/app.*` | 1コマの流れ、キー、終わり方。中心になるところ |
 | `src/quit_confirmation.hpp` | 飛行中に Ctrl+C を押したときの確認 |
+| `src/splash.hpp` | 起動してすぐのロゴを出す時間 |
 | `src/link_messages.hpp` | 通信係とやり取りする中身 |
 | `src/link_client.*` | 通信係とのつなぎ：起動する、状態を受ける、指示を送る |
 | `src/link_json.*`・`src/udp_socket.*`・`src/helper_process.*` | そのための部品：JSON、UDP、プロセス |

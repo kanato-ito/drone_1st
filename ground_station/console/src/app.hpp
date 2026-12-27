@@ -9,6 +9,7 @@
 #include "link_client.hpp"
 #include "quit_confirmation.hpp"
 #include "screen.hpp"
+#include "splash.hpp"
 
 /// 画面を動かす本体。
 ///
@@ -34,8 +35,8 @@ private:
     ftxui::App app_;
     ImageSender images_;
     QuitConfirmation quit_;
+    Splash splash_;
     ScreenState state_;
     ftxui::Box image_box_;
-    double started_ms_ = 0;
     bool image_shown_ = false;
 };

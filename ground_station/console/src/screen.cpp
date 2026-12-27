@@ -107,7 +107,6 @@ Element future_page(const std::string& name) {
 }
 
 Element page(const ScreenState& state, const LinkState& link, const ImageCounts& images, ftxui::Box& image_box) {
-    if (state.splash) return vbox({filler(), hbox({filler(), logo(), filler()}), filler()});
     switch (state.page) {
         case Page::flight: return flight_page(state, link, images, image_box);
         case Page::params: return future_page("Params");
@@ -130,6 +129,7 @@ Element bottom_row(const ScreenState& state) {
 
 Element build_screen(const ScreenState& state, const LinkState& link, const ImageCounts& images,
                      ftxui::Box& image_box) {
+    if (state.splash) return logo() | ftxui::center;
     const Element content = vbox({
         title_row(state),
         lights_row(state.view),

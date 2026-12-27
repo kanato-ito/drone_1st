@@ -209,6 +209,10 @@ bool may_be_flying(const LinkState& link) {
     return link.status && link.status->drone.latest && flying(&*link.status->drone.latest);
 }
 
+bool needs_attention(const LinkState& link, const FlightView& view) {
+    return view.estop || may_be_flying(link) || !link.problem.empty();
+}
+
 std::vector<std::vector<TonedText>> pack_alerts(const std::vector<TonedText>& alerts, int width, int lines) {
     std::vector<std::vector<TonedText>> result(1);
     int used = 0;
