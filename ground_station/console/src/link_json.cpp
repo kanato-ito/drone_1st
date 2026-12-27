@@ -110,16 +110,53 @@ LinkStatus read_status(const json& j) {
     return s;
 }
 
+float small_number(const json& value) { return static_cast<float>(number(value)); }
+
+ParamWriteResult read_write_result(const json& j) {
+    ParamWriteResult r;
+    r.requested = small_number(j.at("requested"));
+    r.result_code = optional_item(j, "resultCode", integer<std::uint8_t>);
+    r.message = optional_item(j, "message", string);
+    r.serial = integer<std::uint32_t>(j.at("serial"));
+    return r;
+}
+
+ParamEntry read_entry(const json& j) {
+    ParamEntry e;
+    e.value = optional_item(j, "value", small_number);
+    e.pending = j.at("pending").get<bool>();
+    e.read_error = optional_item(j, "readError", string);
+    e.last_write = optional_item(j, "lastWrite", read_write_result);
+    return e;
+}
+
 /// Swift は [UInt16: ParamEntry] を [番号, 様子, 番号, 様子, …] という1本の並びにする。
-ParamValues read_params(const json& j) {
-    const json& entries = j.at("entries");
-    if (!entries.is_array() || entries.size() % 2 != 0) throw std::runtime_error("entries の形が違う");
-    ParamValues values;
-    for (std::size_t i = 0; i < entries.size(); i += 2) {
-        const auto value = optional_item(entries[i + 1], "value", number);
-        if (value) values[integer<std::uint16_t>(entries[i])] = *value;
-    }
-    return values;
+std::map<std::uint16_t, ParamEntry> read_entries(const json& j) {
+    if (!j.is_array() || j.size() % 2 != 0) throw std::runtime_error("entries の形が違う");
+    std::map<std::uint16_t, ParamEntry> entries;
+    for (std::size_t i = 0; i < j.size(); i += 2) entries[integer<std::uint16_t>(j[i])] = read_entry(j[i + 1]);
+    return entries;
+}
+
+ParamConnection read_connection(const json& j) {
+    if (j.contains("noHost")) return ParamConnection::no_host;
+    if (j.contains("connecting")) return ParamConnection::connecting;
+    if (j.contains("connected")) return ParamConnection::connected;
+    if (j.contains("failed")) return ParamConnection::failed;
+    throw std::runtime_error("知らない接続の様子");
+}
+
+ParamStatus read_params(const json& j) {
+    ParamStatus s;
+    const json& connection = j.at("connection");
+    s.connection = read_connection(connection);
+    if (s.connection == ParamConnection::failed) s.failure = string(connection.at("failed").at("_0"));
+    s.host = optional_item(j, "host", string);
+    s.entries = read_entries(j.at("entries"));
+    s.drone_rebooted = j.at("droneRebooted").get<bool>();
+    s.in_flight = integer<std::uint32_t>(j.at("inFlight"));
+    s.queued = integer<std::uint32_t>(j.at("queued"));
+    return s;
 }
 
 // Swift の enum は {"名前": {中身}} の形になる。名前の付いていない中身は "_0"。
@@ -128,6 +165,13 @@ json to_json(const request::ClearEstop&) { return {{"clearEstop", json::object()
 json to_json(const request::SetDroneHost& r) { return {{"setDroneHost", {{"_0", r.host}}}}; }
 json to_json(const request::StartRecording&) { return {{"startRecording", json::object()}}; }
 json to_json(const request::StopRecording&) { return {{"stopRecording", json::object()}}; }
+json to_json(const request::ReadParams& r) { return {{"readParams", {{"_0", r.ids}}}}; }
+json to_json(const request::WriteParams& r) {
+    json writes = json::array();
+    for (const ParamWrite& w : r.writes) writes.push_back({{"id", w.id}, {"value", shortest_double(w.value)}});
+    return {{"writeParams", {{"_0", writes}}}};
+}
+json to_json(const request::AcknowledgeReboot&) { return {{"acknowledgeReboot", json::object()}}; }
 json to_json(const request::ExitWithScreen& r) { return {{"exitWithScreen", {{"pid", r.pid}}}}; }
 
 }  // namespace

@@ -59,11 +59,22 @@ void test_read_missing_items() {
 
 void test_read_params() {
     const auto message = read_link_message(sample("params_connected"));
-    const auto* params = message ? std::get_if<ParamValues>(&*message) : nullptr;
-    check(params != nullptr && *params == ParamValues{{53, 0.5}, {120, 3.7}},
-          "パラメータ：読めた値だけが入る");
-    const auto failed = read_link_message(sample("params_failed"));
-    check(failed && std::get<ParamValues>(*failed).empty(), "パラメータ：つながらないときは空");
+    const auto* params = message ? std::get_if<ParamStatus>(&*message) : nullptr;
+    check(params != nullptr && params->connection == ParamConnection::connected && params->host == "192.168.1.50" &&
+              params->in_flight == 2 && !params->drone_rebooted && params->entries.size() == 3,
+          "パラメータ：接続の様子");
+    const ParamEntry limit = params->entries.at(53), unread = params->entries.at(100);
+    check(limit.value == 0.5F && limit.last_write && limit.last_write->accepted() && limit.last_write->serial == 3 &&
+              params->entries.at(120).value == 3.7F && !unread.value && unread.pending,
+          "パラメータ：値・返事待ち・最後の変更");
+    const auto failed = std::get<ParamStatus>(read_link_message(sample("params_failed")).value());
+    check(failed.connection == ParamConnection::failed && failed.failure == "つながりません" && failed.entries.empty(),
+          "パラメータ：つながらない理由");
+    const auto rebooted = std::get<ParamStatus>(read_link_message(sample("params_rebooted")).value());
+    check(rebooted.drone_rebooted && rebooted.queued == 3 && rebooted.entries.at(20).last_write->result_code == 1 &&
+              rebooted.entries.at(21).last_write->message == "接続が切れたので送っていません" &&
+              rebooted.entries.at(150).read_error.has_value(),
+          "パラメータ：再起動・拒否・読めない項目");
 }
 
 /// 見本を1か所ずつ壊しても、落ちずに「読めない」か「読めた」のどちらかになる。
@@ -104,6 +115,9 @@ void test_requests() {
     same(request::StartRecording{}, "request_start_recording");
     same(request::StopRecording{}, "request_stop_recording");
     same(request::ExitWithScreen{1234}, "request_exit_with_screen");
+    same(request::ReadParams{}, "request_read_params");
+    same(request::WriteParams{{{20, 0.9F}, {102, 400}}}, "request_write_params");
+    same(request::AcknowledgeReboot{}, "request_acknowledge_reboot");
 }
 
 void test_udp() {
@@ -142,6 +156,8 @@ void test_files(const fs::path& folder) {
     check(load_drone_host(settings) == "127.0.0.1", "設定が無ければ 127.0.0.1");
     save_drone_host(settings, "192.168.1.50");
     check(load_drone_host(settings) == "192.168.1.50", "機体の IP を覚える");
+    save_drone_host(settings, "");
+    check(load_drone_host(settings).empty(), "空（送らない）を覚えたら、次も空のまま");
     write_file(settings, R"({"other": 1, "drone_host": "x"})");
     check(load_drone_host(settings) == "127.0.0.1", "IP として読めなければ 127.0.0.1");
     save_drone_host(settings, "10.0.0.2");

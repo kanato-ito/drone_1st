@@ -91,10 +91,13 @@ void test_not_recording() {
     check(!has_alert(make_flight_view(link), "記録していません"), "待機では知らせない");
 }
 
-void test_params() {
+void test_limits() {
     LinkState link = state_from("status_flight");
     check(make_flight_view(link).limits.duty_max == 0.6, "パラメータが読めるまでは既定値");
-    link.params = {{53, 0.5}, {100, 0.4}, {101, 0.9}, {106, 0.1}, {120, 3.95}};
+    link.params = ParamStatus{};
+    for (const auto& [id, value] : ParamValues{{53, 0.5F}, {100, 0.4F}, {101, 0.9F}, {106, 0.1F}, {120, 3.95F}}) {
+        link.params->entries[id].value = value;
+    }
     const FlightView view = make_flight_view(link);
     const Limits& l = view.limits;
     check(l.duty_max == 0.5 && l.takeover_tilt == 0.4 && l.estop_tilt == 0.9 && l.arm_throttle == 0.1,
@@ -176,7 +179,7 @@ void test_view() {
     test_helper_lost();
     test_estop();
     test_not_recording();
-    test_params();
+    test_limits();
     test_unknown_numbers();
     test_quit();
     test_splash();

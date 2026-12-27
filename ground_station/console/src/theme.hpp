@@ -13,6 +13,7 @@ inline const ftxui::Color kBright = ftxui::Color::RGB(230, 230, 240);
 inline const ftxui::Color kGreen = ftxui::Color::RGB(48, 209, 88);
 inline const ftxui::Color kGray = ftxui::Color::RGB(142, 142, 147);
 inline const ftxui::Color kOrange = ftxui::Color::RGB(255, 159, 10);
+inline const ftxui::Color kYellow = ftxui::Color::RGB(255, 214, 10);
 inline const ftxui::Color kRed = ftxui::Color::RGB(255, 69, 58);
 inline const ftxui::Color kPurple = ftxui::Color::RGB(191, 90, 242);
 inline const ftxui::Color kGroove = ftxui::Color::RGB(48, 48, 60);     ///< バーの背景の溝

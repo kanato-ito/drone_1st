@@ -7,6 +7,7 @@
 namespace {
 
 constexpr double kFreshLogS = 1.0;   ///< これより古いログは、今の状態として出さない
+constexpr double kFreshParamsS = 3.0;  ///< 設定の知らせ（0.5 秒ごと）がこれより古ければ、つながっていないとみなす
 constexpr double kLateS = 0.2;       ///< 通信がこれより空いたら、切れたと知らせる
 constexpr const char* kSpace = "　";  ///< 理由と警告の間（全角の空白）
 
@@ -75,10 +76,12 @@ bool drone_lost(const LinkState& link) {
 
 // ---- 画面の部品ごとの値 ----
 
-Limits read_limits(const ParamValues& params) {
+Limits read_limits(const std::optional<ParamStatus>& params) {
     Limits limits;
-    const auto take = [&params](int id, double& value) {
-        if (const auto found = params.find(id); found != params.end()) value = found->second;
+    if (!params) return limits;
+    const auto take = [&params](std::uint16_t id, double& value) {
+        const auto found = params->entries.find(id);
+        if (found != params->entries.end() && found->second.value) value = shortest_double(*found->second.value);
     };
     take(106, limits.arm_throttle);
     take(100, limits.takeover_tilt);
@@ -177,6 +180,7 @@ std::vector<TonedText> alerts(const LinkState& link, const LogRecord* record, co
     add(r.estop_reason != 0, "非常停止：" + estop_reason(r.estop_reason), Tone::danger);
     add(r.descent_reason != 0, "降下：" + descent_reason(r.descent_reason), Tone::warning);
     add(r.takeover_reason != 0, "取り上げ：" + takeover_reason(r.takeover_reason), Tone::warning);
+    add(link.params && link.params->drone_rebooted, "機体が再起動し、パラメータは既定値に戻っています", Tone::warning);
     add(!helper.empty(), helper, Tone::danger);
     add(!drone.empty(), drone, Tone::danger);
     if (!s.recording.active && s.recording.error) {
@@ -207,6 +211,22 @@ FlightView make_flight_view(const LinkState& link) {
 
 bool may_be_flying(const LinkState& link) {
     return link.status && link.status->drone.latest && flying(&*link.status->drone.latest);
+}
+
+bool params_connected(const LinkState& link) {
+    const auto& params = link.params;
+    return helper_alive(link, kFreshLogS) && params && params->connection == ParamConnection::connected &&
+           link.params_age_s.value_or(kFreshParamsS) < kFreshParamsS && params->host == link.status->drone.host;
+}
+
+std::string param_change_blocker(const LinkState& link) {
+    if (!params_connected(link)) return "変更できません：設定の接続がありません";
+    const LogRecord* record = fresh_record(link);
+    if (record == nullptr) return "変更できません：機体の状態が分かりません（ログが届いていません）";
+    if (record->is(DroneState::standby)) return "";
+    const char* when = record->is(DroneState::wait_comm) ? "コントローラーをつなぐと変えられます"
+                                                         : "STANDBY のときだけ変えられます";
+    return std::format("変更できません：いまは {}（{}）", state_name(record->state), when);
 }
 
 bool needs_attention(const LinkState& link, const FlightView& view) {

@@ -1,0 +1,18 @@
+{
+  "format": "d1params",
+  "items": [
+    {
+      "id": 20,
+      "key": "pid.rate[roll].kp",
+      "value": 0.9
+    },
+    {
+      "id": 102,
+      "key": "safety.comm_timeout_ms",
+      "value": 500.0
+    }
+  ],
+  "name": "試験台1",
+  "savedAt": "2023-11-14T22:13:20Z",
+  "version": 1
+}

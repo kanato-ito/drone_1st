@@ -8,6 +8,9 @@
 #include <optional>
 #include <string>
 #include <variant>
+#include <vector>
+
+#include "param_table.hpp"
 
 /// 通信係（GSLink）とやり取りする中身。正本は Swift の GSShared/LinkMessages.swift で、
 /// ここには画面で使う項目だけを写してある。
@@ -96,11 +99,43 @@ struct LinkStatus {
     Recording recording;
 };
 
-/// 機体から読めたパラメータの値（番号 → 値）。まだ読めていない番号は無い。
-using ParamValues = std::map<int, double>;
+/// まだ送る順番を待っているだけのときに、通信係が入れる説明
+inline constexpr const char* kWaitingToSend = "送信待ち";
+
+/// 最後に送った変更と、その結果（ParamWriteResult）
+struct ParamWriteResult {
+    float requested = 0;
+    std::optional<std::uint8_t> result_code;  ///< 機体の返事。0 が受け付け。返事が無ければ無い
+    std::optional<std::string> message;       ///< 返事が無いときの説明
+    std::uint32_t serial = 0;                 ///< 変更のたびに増える番号。自分の送った分の返事かを見分ける
+
+    bool accepted() const { return result_code == 0; }
+};
+
+/// 1項目の様子（ParamEntry）
+struct ParamEntry {
+    std::optional<float> value;  ///< 機体の今の値。読めていなければ無い
+    bool pending = false;        ///< 返事待ち
+    std::optional<std::string> read_error;
+    std::optional<ParamWriteResult> last_write;
+};
+
+/// 設定の接続の様子
+enum class ParamConnection { no_host, connecting, connected, failed };
+
+/// パラメータの全体の様子（ParamStatus）。変わったときと、0.5 秒ごとに届く。
+struct ParamStatus {
+    ParamConnection connection = ParamConnection::no_host;
+    std::string failure;  ///< つながらない理由
+    std::optional<std::string> host;
+    std::map<std::uint16_t, ParamEntry> entries;
+    bool drone_rebooted = false;  ///< 機体が再起動した。画面が「見た」を送るまで立っている
+    std::uint32_t in_flight = 0;  ///< 返事待ちの数
+    std::uint32_t queued = 0;     ///< 送る順番を待っている数
+};
 
 /// 通信係 → 画面
-using LinkMessage = std::variant<LinkStatus, ParamValues>;
+using LinkMessage = std::variant<LinkStatus, ParamStatus>;
 
 /// 画面 → 通信係（LinkRequest のうち、この画面が使うもの）
 namespace request {
@@ -111,6 +146,15 @@ struct SetDroneHost {
 };
 struct StartRecording {};
 struct StopRecording {};
+/// 読む。空なら全部
+struct ReadParams {
+    std::vector<std::uint16_t> ids;
+};
+struct WriteParams {
+    std::vector<ParamWrite> writes;
+};
+/// 「機体が再起動して既定値に戻った」の知らせを見た
+struct AcknowledgeReboot {};
 /// この pid の画面が終わったら、通信係も終わる
 struct ExitWithScreen {
     pid_t pid;
@@ -118,4 +162,5 @@ struct ExitWithScreen {
 }  // namespace request
 
 using LinkRequest = std::variant<request::Shutdown, request::ClearEstop, request::SetDroneHost,
-                                 request::StartRecording, request::StopRecording, request::ExitWithScreen>;
+                                 request::StartRecording, request::StopRecording, request::ExitWithScreen,
+                                 request::ReadParams, request::WriteParams, request::AcknowledgeReboot>;

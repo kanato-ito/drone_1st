@@ -37,10 +37,12 @@ void LinkClient::receive(double now_ms) {
             ++state_.unreadable;
         } else if (auto* status = std::get_if<LinkStatus>(&*message)) {
             take(std::move(*status), now_ms);
-        } else if (auto* params = std::get_if<ParamValues>(&*message)) {
+        } else if (auto* params = std::get_if<ParamStatus>(&*message)) {
             state_.params = std::move(*params);
+            params_received_ms_ = now_ms;
         }
     }
+    if (params_received_ms_) state_.params_age_s = (now_ms - *params_received_ms_) / 1000;
     if (received_ms_) state_.status_age_s = (now_ms - *received_ms_) / 1000;
 }
 
@@ -77,6 +79,11 @@ void LinkClient::correct_drone_host() const {
 }
 
 void LinkClient::send(const LinkRequest& request) const { sender_.send(write_link_request(request), kHelperPort); }
+
+void LinkClient::set_drone_host(const std::string& host) {
+    drone_host_ = host;
+    correct_drone_host();
+}
 
 void LinkClient::stop() {
     send(request::Shutdown{});

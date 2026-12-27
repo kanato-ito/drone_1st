@@ -113,8 +113,7 @@ void test_other_pages() {
     for (const Page page : {Page::params, Page::settings}) {
         state.page = page;
         const std::string all = joined(80, 24, state, link);
-        check(each_once(all, kAlways) && count(all, "次の段階で作ります") == 1 && count(all, "Throttle") == 0,
-              "ほかの画面でも上の行を出す");
+        check(each_once(all, kAlways) && count(all, "Throttle") == 0, "ほかの画面でも上の行を出す");
     }
     state.page = Page::flight;
     state.splash = true;

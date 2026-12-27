@@ -1,7 +1,7 @@
 # 操縦アプリの画面（drone_console）
 
 Ghostty の中で動くコンソールアプリ。通信係（GSLink）を起動し、機体の状態を見せる。C++20。
-決定事項は Claude Doc「操縦アプリ 設計メモ」にある。いまあるのは 1段階目の Flight の画面だけで、Params と Settings は次の段階で作る。
+決定事項は Claude Doc「操縦アプリ 設計メモ」にある。画面は Flight（操縦）・Params（パラメータ）・Settings（機体の IP）の3つ。
 
 - 文字の画面：[FTXUI](https://github.com/ArthurSonzogni/FTXUI) v7.0.3
 - JSON：[nlohmann/json](https://github.com/nlohmann/json) v3.12.0
@@ -43,10 +43,30 @@ build/drone_console             # Ctrl+C で終わる
 | 1 / 2 / 3 | Flight / Params / Settings の画面 |
 | r | 飛行の記録の開始・停止 |
 | c | 非常停止の旗を下ろす（送信中のときだけ効く）。このあと機体の電源を入れ直す |
-| d | 細かい数字を出す・しまう |
+| d | Flight で、細かい数字を出す・しまう |
 | Ctrl+C | 終わる。飛行中かもしれないときは確認を出し、3秒以内にもう一度押すと終わる |
 
 操縦と非常停止はコントローラーで行う（[ground_station の README](../README.md)）。
+
+Params の画面：
+
+| キー | 動き |
+| --- | --- |
+| 矢印 | 欄を選ぶ |
+| Enter | 値の入力を始める・決める。始めに文字を打つと丸ごと入れ替わり、Backspace なら元の値を直せる |
+| Esc | 入力や確認をやめる |
+| + / - | 項目ごとの刻み（`src/param_table.cpp`）で増減する |
+| u / U | その欄を戻す / 全部戻す |
+| s | 変わる値を並べて確かめる。Enter でまとめて送る |
+| w / o | 値の組を保存する / 読み込む。読み込んでも欄に入るだけで、送らない |
+| R | 機体から全部読み直す |
+| a | 「機体が再起動し…」の知らせを消す |
+
+- 変えられるのは、設定がつながっていて、機体が STANDBY のときだけ。
+- 欄の色と印：黄は変えた値、赤は条件に合わない値、`~` は返事待ち、`✓` は受け付け、`×` は拒否、`?` は読めない。
+- 文字の入力中と確認の間は、1/2/3 や r なども画面の操作にならない。Ctrl+C だけは、いつでも効く。
+
+Settings の画面：Enter で機体の IP を入力する（空なら何も送らない）。f で 127.0.0.1（にせの機体）。飛行中は変えられない。
 
 ## 使うファイル
 
@@ -55,6 +75,7 @@ build/drone_console             # Ctrl+C で終わる
 | `~/Library/Application Support/drone_console/settings.json` | 機体の IP |
 | `~/Library/Logs/drone_console/gslink.log` | 通信係の出力。通信係を起動するたびに作り直す |
 | `~/Documents/drone_logs/` | 飛行の記録（通信係が書く） |
+| `~/Documents/drone_params/` | パラメータの値の組。前の Swift の画面と同じ場所・同じ形で、どちらからも読める |
 
 ## 読む順番
 
@@ -68,6 +89,12 @@ build/drone_console             # Ctrl+C で終わる
 | `src/link_client.*` | 通信係とのつなぎ：起動する、状態を受ける、指示を送る |
 | `src/link_json.*`・`src/udp_socket.*`・`src/helper_process.*` | そのための部品：JSON、UDP、プロセス |
 | `src/flight_view.*` | 状態の判定：理由と警告、表示灯、「ログなし」。端末にも時計にも触らない |
+| `src/param_table.*` | パラメータの表：番号、名前、既定値、条件、+/- の刻み |
+| `src/param_edits.*` | 書き換えた値の管理：変えた・合わない・返事待ち・拒否の判断 |
+| `src/param_page.*`・`src/param_cursor.*`・`src/text_input.hpp` | Params のキーの動き。端末にも時計にも触らない |
+| `src/param_set.*` | 値の組の保存と読み込み |
+| `src/param_screen.*` | Params の画面を描く |
+| `src/settings_page.*`・`src/settings_screen.*` | Settings のキーの動きと、描くところ |
 | `src/layout.*`・`src/screen.*` | 窓に合わせた大きさと、画面全体の組み立て |
 | `src/flight_panel.*`・`src/details.*`・`src/big_text.*`・`src/theme.hpp` | 右の欄、細かい数字、大きな数字、色 |
 | `src/instruments.*`・`src/cg_types.hpp` | 計器の絵（姿勢計とヨーの帯） |
@@ -96,5 +123,7 @@ build/snapshot tests/samples/status_flight.json 580 /tmp/flight.png
 
 **JSON の形は Swift が決める**
 
+- パラメータの表も、Swift の `ParamTable` が書き出した見本（`param_table.json`）と全項目を突き合わせる。ファームの表を変えたら、Swift と C++ の両方を直す。
+- `param_set_cpp.json` だけは C++ が書いた見本で、Swift が読めることを Swift の試験で確かめる（`UPDATE_LINK_SAMPLES=1 build/console_tests` で作り直す）。
 - 見本（`tests/samples/`）は Swift の試験 `LinkSampleTests` が書き出したもので、C++ の試験も同じファイルを使う。片方だけ変えると、どちらかの試験が落ちる。
 - 形を変えたら、`UPDATE_LINK_SAMPLES=1 swift test --filter LinkSampleTests` で見本を作り直す。
