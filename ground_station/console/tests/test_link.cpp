@@ -25,6 +25,9 @@ void test_read_status() {
     check(s.seq == 1000 && s.controller_connected && s.controller_name == "Xbox Wireless Controller" &&
               s.controller_disconnects == 1 && s.max_tick_late_ms == 1.5 && !s.estop_latched,
           "状態：通信係とコントローラー");
+    const ScreenButtons& b = s.screen_buttons;
+    check(b.right_shoulder && b.dpad_left && !b.dpad_right && b.left_trigger == 0.25 && b.right_trigger == 0.75 && b.a && b.x,
+          "状態：画面の操作に使うボタン");
     check(s.sticks.left_x == -0.25 && s.sticks.right_y == 0.5, "状態：スティック");
     check(s.command && s.command->throttle == 0.5 &&
               s.command->flags == (control_flag::arm | control_flag::takeover_pid),
@@ -112,6 +115,7 @@ void test_requests() {
     same(request::Shutdown{}, "request_shutdown");
     same(request::ClearEstop{}, "request_clear_estop");
     same(request::SetDroneHost{"192.168.1.50"}, "request_set_drone_host");
+    same(request::UseAForScreen{true}, "request_use_a_for_screen");
     same(request::StartRecording{}, "request_start_recording");
     same(request::StopRecording{}, "request_stop_recording");
     same(request::ExitWithScreen{1234}, "request_exit_with_screen");

@@ -3,6 +3,7 @@
 #include <ftxui/component/event.hpp>
 
 #include "flight_view.hpp"
+#include "pad_input.hpp"
 #include "param_cursor.hpp"
 #include "param_edits.hpp"
 #include "param_set.hpp"
@@ -32,10 +33,14 @@ public:
     explicit ParamPage(std::filesystem::path sets_folder) : folder_(std::move(sets_folder)) {}
 
     /// 1コマに1回呼ぶ。届いた返事で、送った変更を片づける。
-    void update(const LinkState& link, bool side_by_side);
+    void update(const LinkState& link, bool side_by_side, double now_ms);
 
     /// キーが押された。機体へ送るものがあれば返す。
     std::vector<LinkRequest> on_key(const ftxui::Event& key, const LinkState& link, std::time_t now);
+
+    /// コントローラーの操作。欄を選ぶ・増減する・行を送る・確認を出して送る（確認を飛ばして送ることはない）。
+    /// 機体へ送るものがあれば返す。
+    std::vector<LinkRequest> on_pad(PadAction action, const LinkState& link, double now_ms);
 
     /// すべてのキーをこの画面が受けるか（入力・確認・一覧の間は、1/2/3 などを画面の操作にしない）。
     bool takes_all_keys() const { return mode_ != Mode::browse; }
@@ -62,6 +67,11 @@ private:
     void on_overwrite_key(const ftxui::Event& key, const LinkState& link, std::time_t now);
     void on_choose_key(const ftxui::Event& key, const LinkState& link);
 
+    void on_browse_pad(PadAction action, const LinkState& link);
+    Requests on_confirm_pad(PadAction action, const LinkState& link, double now_ms);
+    void scroll_by_pad(PadAction action, std::size_t rows);
+
+    void clear_notice();
     bool changeable(const LinkState& link);
     void step(int direction, const LinkState& link);
     void begin_input(const LinkState& link);
@@ -82,6 +92,7 @@ private:
     Mode mode_ = Mode::browse;
     bool side_by_side_ = true;
     std::vector<Change> confirming_;
+    std::optional<double> confirm_shown_ms_;  ///< 確認が画面に出た時刻。まだ出ていなければ無い
     std::vector<std::string> set_names_;
     std::size_t list_row_ = 0;
     TonedText notice_;  ///< 最後の操作の結果か、できない理由。次のキーで消える

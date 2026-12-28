@@ -5,8 +5,11 @@
 #include <ftxui/component/loop.hpp>
 #include <ftxui/screen/box.hpp>
 
+#include <optional>
+
 #include "image_sender.hpp"
 #include "link_client.hpp"
+#include "pad_input.hpp"
 #include "quit_confirmation.hpp"
 #include "screen.hpp"
 #include "splash.hpp"
@@ -29,6 +32,7 @@ private:
     void on_page_key(const ftxui::Event& event);
     void set_drone_host(const std::string& host);
     void toggle_recording();
+    void tell_a_button_use(double now_ms);
     void tick(ftxui::Loop& loop);
     void send_image();
     void hide_image();
@@ -39,6 +43,9 @@ private:
     ImageSender images_;
     QuitConfirmation quit_;
     Splash splash_;
+    PadInput pad_;
+    std::optional<bool> told_a_use_;  ///< 通信係に最後に伝えた、A を画面で使うか
+    double told_a_use_ms_ = 0;
     ScreenState state_;
     ftxui::Box image_box_;
     bool image_shown_ = false;

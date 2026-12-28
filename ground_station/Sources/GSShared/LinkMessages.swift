@@ -11,6 +11,8 @@ public struct LinkStatus: Codable, Sendable, Equatable {
     /// コントローラーが切れた回数（起動してから）
     public var controllerDisconnects: UInt32 = 0
     public var pad = GamepadSnapshot()
+    /// 画面の「決定」として渡した A（`AButtonRouter`）。これが立つ間、操縦には A を渡していない
+    public var screenButtonA = false
     /// 機体へ送る指令。コントローラーが切れている間は nil（送らない）
     public var command: ControlCommand?
     public var estopLatched = false
@@ -83,6 +85,10 @@ public enum LinkRequest: Codable, Sendable, Equatable {
     case shutdown
     /// 非常停止の旗を下ろす
     case clearEstop
+    /// A を画面の「決定」に使うか（Params を開いている間）。画面は変わったときと 0.1 秒ごとに送る。
+    /// 「使う」が途切れたら、「使わない」が届くまで A はどちらにも効かない。
+    /// 一度も送らない画面なら、A はいつも操縦（アーム）のまま
+    case useAForScreen(Bool)
     /// 機体の IP を設定する（空文字なら送らない）
     case setDroneHost(String)
     /// 機体のパラメータを読む（空なら全部）

@@ -17,6 +17,7 @@
 namespace {
 
 constexpr double kFrameMs = 1000.0 / 30;  ///< 1秒に30コマ
+constexpr double kTellAUseMs = 100;       ///< A の使い方を伝え直す間隔
 constexpr double kHelperAliveS = 1.0;     ///< 通信係の知らせがこれより古ければ、記録のキーは効かない（Swift の画面と同じ）
 
 /// 画面を1つにまとめて見せる（同期更新）。始めから終わりまでの間は、途中の様子が出ない。
@@ -71,9 +72,12 @@ void ConsoleApp::run() {
 void ConsoleApp::tick(ftxui::Loop& loop) {
     const double now = now_ms();
     link_.update(now);
+    for (const PadAction action : pad_.update(pad_state(link_.state()), now)) {
+        for (const LinkRequest& request : state_.on_pad(action, link_.state(), now)) link_.send(request);
+    }
     state_.view = make_flight_view(link_.state());
     state_.layout = choose_layout(TerminalSize::now(), state_.details);
-    state_.params.update(link_.state(), state_.layout.text_columns >= kSideBySideColumns);
+    state_.params.update(link_.state(), state_.layout.text_columns >= kSideBySideColumns, now);
     state_.drone_host = link_.drone_host();
     state_.splash = splash_.showing(now, needs_attention(link_.state(), state_.view));
     state_.asking_quit = quit_.asking(now) && may_be_flying(link_.state());
@@ -81,7 +85,17 @@ void ConsoleApp::tick(ftxui::Loop& loop) {
     const SynchronizedUpdate update;
     app_.PostEvent(ftxui::Event::Custom);  // 描き直しの合図。これが無いと FTXUI は描かない
     loop.RunOnce();                        // 届いた入力を on_event に渡し、文字を描く
+    tell_a_button_use(now);                // 今のキーで画面が変わったら、すぐに伝える
     if (!loop.HasQuitted()) send_image();
+}
+
+/// A を画面で使うかを、変わったときと 0.1 秒ごとに通信係へ伝える（「使う」が途切れると、A はどちらにも効かなくなる）。
+void ConsoleApp::tell_a_button_use(double now_ms) {
+    const bool on = state_.uses_a_button();
+    if (told_a_use_ == on && now_ms - told_a_use_ms_ < kTellAUseMs) return;
+    link_.send(request::UseAForScreen{on});
+    told_a_use_ = on;
+    told_a_use_ms_ = now_ms;
 }
 
 /// FTXUI が決めた場所に絵を送る。文字のあとに送るので、文字に上書きされても必ず戻る。

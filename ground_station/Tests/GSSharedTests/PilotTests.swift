@@ -120,4 +120,24 @@ final class PilotTests: XCTestCase {
         let req = try XCTUnwrap(LinkCoding.encode(LinkRequest.clearEstop))
         XCTAssertEqual(LinkCoding.decode(LinkRequest.self, from: req), .clearEstop)
     }
+
+    /// 画面の操作に使うボタンは、機体へ送る操縦に影響しない。
+    func testScreenButtonsDoNotChangeCommand() {
+        let screenButtons: [(inout GamepadSnapshot) -> Void] = [
+            { $0.rightShoulder = true }, { $0.dpadUp = true }, { $0.dpadDown = true },
+            { $0.dpadLeft = true }, { $0.dpadRight = true },
+            { $0.leftTrigger = 1 }, { $0.rightTrigger = 1 },
+        ]
+        let flying: [(inout GamepadSnapshot) -> Void] = [
+            { _ in }, { $0.leftY = 1; $0.rightX = 0.5 }, { $0.buttonA = true }, { $0.leftShoulder = true }, { $0.buttonB = true },
+        ]
+        for press in screenButtons + [{ p in screenButtons.forEach { $0(&p) } }] {
+            var plain = Pilot(), pressed = Pilot()
+            for fly in flying {
+                let expected = plain.step(pad(fly), dt: 0.02)
+                XCTAssertEqual(pressed.step(pad { fly(&$0); press(&$0) }, dt: 0.02), expected)
+            }
+            XCTAssertEqual(pressed.estopLatched, plain.estopLatched)
+        }
+    }
 }

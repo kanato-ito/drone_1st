@@ -95,6 +95,19 @@ Sticks read_sticks(const json& j) {
             .right_y = number(j.at("rightY"))};
 }
 
+ScreenButtons read_screen_buttons(const json& status) {
+    const json& j = status.at("pad");
+    return {.right_shoulder = j.at("rightShoulder").get<bool>(),
+            .dpad_up = j.at("dpadUp").get<bool>(),
+            .dpad_down = j.at("dpadDown").get<bool>(),
+            .dpad_left = j.at("dpadLeft").get<bool>(),
+            .dpad_right = j.at("dpadRight").get<bool>(),
+            .a = status.at("screenButtonA").get<bool>(),
+            .x = j.at("buttonX").get<bool>(),
+            .left_trigger = number(j.at("leftTrigger")),
+            .right_trigger = number(j.at("rightTrigger"))};
+}
+
 LinkStatus read_status(const json& j) {
     LinkStatus s;
     s.seq = integer<std::uint32_t>(j.at("seq"));
@@ -102,6 +115,8 @@ LinkStatus read_status(const json& j) {
     s.controller_name = optional_item(j, "controllerName", string);
     s.controller_disconnects = integer<std::uint32_t>(j.at("controllerDisconnects"));
     s.sticks = read_sticks(j.at("pad"));
+    // 画面だけ新しくて通信係が古いときも、計器は動くようにする（コントローラーの画面操作だけが効かない）
+    if (j.contains("screenButtonA")) s.screen_buttons = read_screen_buttons(j);
     s.command = optional_item(j, "command", read_command);
     s.estop_latched = j.at("estopLatched").get<bool>();
     s.max_tick_late_ms = number(j.at("maxTickLateMs"));
@@ -163,6 +178,7 @@ ParamStatus read_params(const json& j) {
 json to_json(const request::Shutdown&) { return {{"shutdown", json::object()}}; }
 json to_json(const request::ClearEstop&) { return {{"clearEstop", json::object()}}; }
 json to_json(const request::SetDroneHost& r) { return {{"setDroneHost", {{"_0", r.host}}}}; }
+json to_json(const request::UseAForScreen& r) { return {{"useAForScreen", {{"_0", r.on}}}}; }
 json to_json(const request::StartRecording&) { return {{"startRecording", json::object()}}; }
 json to_json(const request::StopRecording&) { return {{"stopRecording", json::object()}}; }
 json to_json(const request::ReadParams& r) { return {{"readParams", {{"_0", r.ids}}}}; }

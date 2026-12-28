@@ -59,6 +59,7 @@ final class LinkService {
     let queue = DispatchQueue(label: "gslink.control", qos: .userInteractive)
     private var timer: DispatchSourceTimer?
     private var pilot = Pilot()
+    private var aButton = AButtonRouter()
     private var controller: GCController?
     private var disconnects: UInt32 = 0
     private var seq: UInt32 = 0
@@ -105,6 +106,11 @@ final class LinkService {
 
     func clearEstop() {
         queue.async { self.pilot.clearEstop() }
+    }
+
+    /// 画面が A を「決定」に使うか（Params を開いている間）。
+    func useAForScreen(_ on: Bool) {
+        queue.async { self.aButton.request(on, now: Double(DispatchTime.now().uptimeNanoseconds) / 1e9) }
     }
 
     func setDroneHost(_ host: String) {
@@ -206,7 +212,11 @@ final class LinkService {
             status.controllerName = controller?.vendorName
             let snapshot = Self.snapshot(of: pad)
             status.pad = snapshot
-            command = pilot.step(snapshot, dt: dt)
+            let a = aButton.route(pressed: snapshot.buttonA, now: Double(now) / 1e9)
+            status.screenButtonA = a.screen
+            var flying = snapshot
+            flying.buttonA = a.pilot
+            command = pilot.step(flying, dt: dt)
             status.command = command
         }
         status.estopLatched = pilot.estopLatched
@@ -261,6 +271,13 @@ final class LinkService {
         s.buttonX = pad.buttonX.isPressed
         s.buttonY = pad.buttonY.isPressed
         s.leftShoulder = pad.leftShoulder.isPressed
+        s.rightShoulder = pad.rightShoulder.isPressed
+        s.dpadUp = pad.dpad.up.isPressed
+        s.dpadDown = pad.dpad.down.isPressed
+        s.dpadLeft = pad.dpad.left.isPressed
+        s.dpadRight = pad.dpad.right.isPressed
+        s.leftTrigger = pad.leftTrigger.value
+        s.rightTrigger = pad.rightTrigger.value
         return s
     }
 }
@@ -318,6 +335,8 @@ let requestThread = Thread {
         case .clearEstop:
             note("非常停止の旗を下ろします（画面の操作）")
             service.clearEstop()
+        case .useAForScreen(let on):
+            service.useAForScreen(on)
         case .setDroneHost(let host):
             service.setDroneHost(host)
         case .readParams(let ids):

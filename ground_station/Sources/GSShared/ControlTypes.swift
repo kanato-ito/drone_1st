@@ -43,6 +43,16 @@ public struct GamepadSnapshot: Codable, Sendable, Equatable {
     public var buttonY = false
     public var leftShoulder = false
 
+    // ここから下は画面の操作だけに使う（console の pad_input）。操縦の計算（Pilot）では見ない。
+    public var rightShoulder = false
+    public var dpadUp = false
+    public var dpadDown = false
+    public var dpadLeft = false
+    public var dpadRight = false
+    /// トリガーの引き具合。0...1
+    public var leftTrigger: Float = 0
+    public var rightTrigger: Float = 0
+
     public init() {}
 }
 
