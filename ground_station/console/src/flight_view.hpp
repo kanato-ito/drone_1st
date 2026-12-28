@@ -9,7 +9,6 @@
 
 /// 通信係から届いた状態を、画面に出す形に直す。
 /// 端末にも時計にも触らない（時間は LinkState::status_age_s で渡す）ので、そのまま試験できる。
-/// 判定の時間と色の意味は、Swift の画面（RootView.swift・ControlView.swift）に合わせている。
 
 /// 色の意味。実際の色は画面の側で決める。
 enum class Tone { dim, normal, good, warning, danger, takeover };

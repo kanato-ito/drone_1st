@@ -8,8 +8,6 @@ public enum ParamKind: String, Codable, Sendable {
     case u32
     /// 整数（u16）
     case u16
-
-    public var isInteger: Bool { self != .float }
 }
 
 public enum ParamGroup: String, CaseIterable, Sendable {
@@ -22,20 +20,6 @@ public enum ParamGroup: String, CaseIterable, Sendable {
     case descent
     case filter
     case comm
-
-    public var title: String {
-        switch self {
-        case .pid: return "PID"
-        case .attitude: return "姿勢推定"
-        case .airframe: return "機体（推力の換算）"
-        case .safety: return "安全"
-        case .takeover: return "取り上げ（方策の見張り）"
-        case .battery: return "電池"
-        case .descent: return "非常時降下"
-        case .filter: return "フィルタ"
-        case .comm: return "通信"
-        }
-    }
 }
 
 public struct ParamDef: Identifiable, Sendable {
@@ -53,22 +37,6 @@ public struct ParamDef: Identifiable, Sendable {
     public let rule: String
     /// この値だけで判断できる条件（ほかの項目との関係は `ParamTable.isValid` で見る）
     let check: @Sendable (Float) -> Bool
-
-    /// 値をこの項目の書き方で文字にする（整数は小数点なし、小数は短く）。
-    public func format(_ value: Float) -> String {
-        if kind.isInteger, value.isFinite, value == value.rounded(), abs(value) < 1e9 {
-            return String(Int64(value))
-        }
-        return "\(value)"
-    }
-
-    /// 入力された文字を値にする。数として読めない・整数の項目に小数、などは nil。
-    public func parse(_ text: String) -> Float? {
-        let t = text.trimmingCharacters(in: .whitespaces)
-        guard let v = Float(t), v.isFinite else { return nil }
-        if kind.isInteger, v != v.rounded() { return nil }
-        return v
-    }
 
     /// 単独の条件と、整数の項目なら「負でない整数で型に入る」ことを満たすか。
     public func accepts(_ value: Float) -> Bool {
@@ -195,10 +163,6 @@ public enum ParamTable {
 
     public static var defaults: [UInt16: Float] {
         Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0.defaultValue) })
-    }
-
-    public static func items(in group: ParamGroup) -> [ParamDef] {
-        all.filter { $0.group == group }
     }
 
     /// 値の組全体が機体の条件（params_validate）を満たすか。にせの機体が、受け付けるかどうかの判断に使う。

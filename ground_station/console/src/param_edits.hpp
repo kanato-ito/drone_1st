@@ -14,7 +14,7 @@ using ParamEntries = std::map<std::uint16_t, ParamEntry>;
 /// 欄に付ける印
 enum class ParamMark { none, waiting, rejected, unreadable, accepted };
 
-/// 画面で書き換えた値（まだ機体に送っていないもの）。判断は Swift の ParamEdits と同じ。
+/// 画面で書き換えた値（まだ機体に送っていないもの）。
 ///
 /// 数として読めない文字も、直せるようにそのまま持つ。機体の今の値と同じになったら、書き換えは無かったことにする。
 class ParamEdits {

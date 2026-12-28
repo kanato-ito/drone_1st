@@ -431,12 +431,12 @@ void test_set_format() {
     check(set.name == "試験台1" && set.saved_at == kNow &&
               set.items == std::vector<ParamSet::Item>{{20, "pid.rate[roll].kp", 0.9F},
                                                        {102, "safety.comm_timeout_ms", 500}},
-          "Swift が書いた値の組を読む");
-    // C++ が書いたものを Swift の試験が読む。形を変えたら UPDATE_LINK_SAMPLES=1 で作り直す
+          "前の Swift の画面が保存した値の組を読む");
+    // 今の画面が書く形の見本。形を変えたら UPDATE_LINK_SAMPLES=1 で作り直す
     if (std::getenv("UPDATE_LINK_SAMPLES") != nullptr) {
         std::ofstream(std::string(SAMPLES_DIR) + "/param_set_cpp.json") << write_param_set(set);
     }
-    check(write_param_set(set) == sample("param_set_cpp"), "書いた値の組が、Swift で確かめた見本と同じ");
+    check(write_param_set(set) == sample("param_set_cpp"), "書いた値の組が、見本と同じ");
     int refused = 0;
     for (const char* text : {"", "{", "[]", R"({"format":"other"})", R"({"format":"d1params","version":2})",
                              R"({"format":"d1params","version":1,"name":"a","savedAt":"x","items":[]})",

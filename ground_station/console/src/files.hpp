@@ -12,7 +12,7 @@ std::filesystem::path settings_path();
 /// ~/Library/Logs/drone_console/gslink.log（通信係の出力。起動のたびに作り直す）
 std::filesystem::path helper_log_path();
 
-/// ~/Documents/drone_params（パラメータの値の組。前の Swift の画面と同じ場所）
+/// ~/Documents/drone_params（パラメータの値の組）
 std::filesystem::path param_sets_path();
 
 /// ~/Documents/drone_logs（飛行の記録。書くのは通信係）

@@ -32,7 +32,7 @@ build/drone_console             # Ctrl+C で終わる
 | `--link 場所/GSLink` | 通信係の場所。省くと `ground_station/.build` の debug と release の新しいほう |
 
 機体なしで試すときは、別のターミナルで `ground_station/.build/debug/FakeDrone` を動かしておく。
-前の Swift の画面（GroundStation）と同時には開けない（状態を受けるポートが1つだけなので）。
+同時に開ける画面は1つだけ（状態を受けるポートが1つだけなので）。
 
 メモリの間違いを見つけるビルド（ASan と UBSan）は、`-B build-asan -DSANITIZE=ON` で別に作る。
 
@@ -117,7 +117,7 @@ Settings の画面：Enter で機体の IP を入力する（空なら何も送�
 | `~/Library/Application Support/drone_console/settings.json` | 機体の IP |
 | `~/Library/Logs/drone_console/gslink.log` | 通信係の出力。通信係を起動するたびに作り直す |
 | `~/Documents/drone_logs/` | 飛行の記録（通信係が書く） |
-| `~/Documents/drone_params/` | パラメータの値の組。前の Swift の画面と同じ場所・同じ形で、どちらからも読める |
+| `~/Documents/drone_params/` | パラメータの値の組。消した Swift の画面で保存したものも読める |
 
 ## 読む順番
 
@@ -170,6 +170,6 @@ build/snapshot tests/samples/status_flight.json 122x36 /tmp/boot.png 0.9  # 同�
 **JSON の形は Swift が決める**
 
 - パラメータの表も、Swift の `ParamTable` が書き出した見本（`param_table.json`）と全項目を突き合わせる。ファームの表を変えたら、Swift と C++ の両方を直す。
-- `param_set_cpp.json` だけは C++ が書いた見本で、Swift が読めることを Swift の試験で確かめる（`UPDATE_LINK_SAMPLES=1 build/console_tests` で作り直す）。
+- 値の組の見本2つだけは別。`param_set.json` は消した Swift の画面が保存した形で、前のファイルを読めることの確認に使う（作り直さない）。`param_set_cpp.json` は今の画面が書く形（`UPDATE_LINK_SAMPLES=1 build/console_tests` で作り直す）。
 - 見本（`tests/samples/`）は Swift の試験 `LinkSampleTests` が書き出したもので、C++ の試験も同じファイルを使う。片方だけ変えると、どちらかの試験が落ちる。
 - 形を変えたら、`UPDATE_LINK_SAMPLES=1 swift test --filter LinkSampleTests` で見本を作り直す。

@@ -109,20 +109,6 @@ final class LinkSampleTests: XCTestCase {
         }
     }
 
-    /// 保存した値の組。Swift が書いたものを C++ が、C++ が書いたもの（param_set_cpp）を Swift が読めること。
-    func testParamSet() throws {
-        let set = ParamSet(name: "試験台1", savedAt: Date(timeIntervalSince1970: 1_700_000_000), items: [
-            .init(id: 20, key: "pid.rate[roll].kp", value: 0.9),
-            .init(id: 102, key: "safety.comm_timeout_ms", value: 500),
-        ])
-        let url = folder.appendingPathComponent("param_set.json")
-        if ProcessInfo.processInfo.environment["UPDATE_LINK_SAMPLES"] != nil {
-            try set.encoded().write(to: url)
-        }
-        XCTAssertEqual(try ParamSet.decode(Data(contentsOf: url)), set)
-        XCTAssertEqual(try ParamSet.decode(Data(contentsOf: folder.appendingPathComponent("param_set_cpp.json"))), set)
-    }
-
     func testRequests() throws {
         try check("request_shutdown", LinkRequest.shutdown)
         try check("request_clear_estop", LinkRequest.clearEstop)
