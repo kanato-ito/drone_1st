@@ -18,7 +18,7 @@ namespace {
 
 constexpr double kFrameMs = 1000.0 / 30;  ///< 1秒に30コマ
 constexpr double kTellAUseMs = 100;       ///< A の使い方を伝え直す間隔
-constexpr double kHelperAliveS = 1.0;     ///< 通信係の知らせがこれより古ければ、記録のキーは効かない（Swift の画面と同じ）
+constexpr double kHelperAliveS = 1.0;     ///< 通信係の知らせがこれより古ければ、記録のキーは効かない
 
 /// 画面を1つにまとめて見せる（同期更新）。始めから終わりまでの間は、途中の様子が出ない。
 class SynchronizedUpdate {

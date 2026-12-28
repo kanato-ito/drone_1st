@@ -20,7 +20,7 @@ struct LinkState {
     std::string problem;           ///< 通信係を起動できないときの理由（無ければ空）
 };
 
-/// 通信係とのつなぎ役。起動し、状態を受け、指示を送る（Swift の LinkModel と同じ役目）。
+/// 通信係とのつなぎ役。起動し、状態を受け、指示を送る。
 class LinkClient {
 public:
     static constexpr std::uint16_t kHelperPort = 47101;  ///< 画面 → 通信係

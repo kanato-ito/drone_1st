@@ -8,7 +8,7 @@
 #include "param_edits.hpp"
 
 /// Mac に保存する「値の組」。機体は起動のたびに既定値に戻るので、試験台で決めた値をここに残して送り直す。
-/// 形は Swift の ParamSet（ParamEdits.swift）と同じ JSON で、どちらで書いたものも、もう片方で読める。
+/// 前の Swift の画面が保存した JSON と同じ形なので、そのファイルも読める。
 struct ParamSet {
     struct Item {
         std::uint16_t id = 0;
