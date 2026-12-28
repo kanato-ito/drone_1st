@@ -26,15 +26,13 @@ ImageSender::Support ImageSender::check_support() const {
     return now_ms() - asked_ms_ < kSupportTimeoutMs ? Support::unknown : Support::none;
 }
 
-void ImageSender::send(const std::optional<Telemetry>& telemetry, const Limits& limits, int width_px,
-                       const kitty::Placement& place) {
+void ImageSender::send(int width_px, int height_px, const kitty::Placement& place, const Paint& paint) {
     if (!supported_ || !ready()) return;
     const std::uint32_t id = next_id_;
-    const int height_px = InstrumentPainter::height_for(width_px);
     const std::string name = shared_memory_name(id);
     try {
         SharedMemory memory(name, static_cast<std::size_t>(width_px) * static_cast<std::size_t>(height_px) * 4);
-        painter_.paint(telemetry, limits, width_px, memory.bytes());
+        paint(memory.bytes());
     } catch (const std::exception& e) {
         SharedMemory::remove(name);
         counts_.add_error(e.what());

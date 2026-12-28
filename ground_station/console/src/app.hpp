@@ -7,12 +7,13 @@
 
 #include <optional>
 
+#include "boot_painter.hpp"
 #include "image_sender.hpp"
+#include "instruments.hpp"
 #include "link_client.hpp"
 #include "pad_input.hpp"
 #include "quit_confirmation.hpp"
 #include "screen.hpp"
-#include "splash.hpp"
 
 /// 画面を動かす本体。
 ///
@@ -35,18 +36,25 @@ private:
     void tell_a_button_use(double now_ms);
     void tick(ftxui::Loop& loop);
     void send_image();
+    void send_boot_image();
+    void send_instruments();
+    bool instruments_fit() const;
+    kitty::Placement image_place() const;
     void hide_image();
     void wait_until(double deadline_ms);
 
     LinkClient& link_;
     ftxui::App app_;
     ImageSender images_;
+    InstrumentPainter instruments_;
+    BootPainter boot_painter_;
     QuitConfirmation quit_;
-    Splash splash_;
     PadInput pad_;
     std::optional<bool> told_a_use_;  ///< 通信係に最後に伝えた、A を画面で使うか
     double told_a_use_ms_ = 0;
     ScreenState state_;
     ftxui::Box image_box_;
+    TerminalSize terminal_;
     bool image_shown_ = false;
+    bool boot_image_shown_ = false;  ///< 出ている絵が、起動画面のものか
 };

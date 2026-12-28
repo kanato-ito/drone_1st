@@ -13,6 +13,7 @@ std::string sample(const std::string& name);
 /// 見本を読んで、たった今届いた状態にする。
 LinkState state_from(const std::string& status_name);
 
+void test_boot();
 void test_link();
 void test_view();
 void test_pad();

@@ -1,8 +1,10 @@
 #pragma once
 
+#include <ftxui/component/event.hpp>
 #include <ftxui/dom/elements.hpp>
 #include <ftxui/screen/box.hpp>
 
+#include "boot.hpp"
 #include "flight_view.hpp"
 #include "image_sender.hpp"
 #include "layout.hpp"
@@ -18,7 +20,8 @@ enum class Page { flight = 1, params = 2, settings = 3 };
 /// 画面を組み立てるのに要るもの。
 struct ScreenState {
     Page page = Page::flight;
-    bool splash = false;       ///< 起動してすぐの、大きなロゴ。ほかの行は出さない
+    Boot boot;                 ///< 起動画面。何もしなければ、終わった状態
+    BootLayout boot_layout;
     bool details = false;      ///< 細かい数字を出す
     bool asking_quit = false;  ///< 「もう一度 Ctrl+C で終わります」と出す
     bool too_small = false;    ///< 窓が小さくて、絵の場所が足りない
@@ -37,10 +40,14 @@ struct ScreenState {
     /// A を「決定」に使う画面か。使う間は、通信係が A をアームに使わない。
     bool uses_a_button() const { return page == Page::params; }
 
-    /// コントローラーの操作。画面の切り替えはどの画面でも、ほかは Params だけで効く。機体へ送るものがあれば返す。
+    /// 起動画面でのキー。Enter と 1 で Flight、2 で Params、3 で Settings へ飛ぶ。
+    /// 起動画面の間は、ほかのキーも受けて捨てるので true を返す。
+    bool on_boot_key(const ftxui::Event& event);
+
+    /// コントローラーの操作。起動画面では RB で Flight へ飛ぶだけ。そのあとは、画面の切り替えはどの画面でも、ほかは Params だけで効く。機体へ送るものがあれば返す。
     std::vector<LinkRequest> on_pad(PadAction action, const LinkState& link, double now_ms);
 
-    bool shows_instruments() const { return page == Page::flight && !splash && layout.instruments; }
+    bool shows_instruments() const { return page == Page::flight && layout.instruments; }
 };
 
 /// 文字の画面を組み立てる。絵の場所は空けておき、実際に置かれた位置を image_box に入れる。

@@ -36,6 +36,27 @@ build/drone_console             # Ctrl+C で終わる
 
 メモリの間違いを見つけるビルド（ASan と UBSan）は、`-B build-asan -DSANITIZE=ON` で別に作る。
 
+## 起動画面
+
+起動すると、ロゴの下で飛行前の点検が進む。全部済むと、ロゴがつぶれて線になり、姿勢計の水平線になって Flight の画面が開く（2.05 秒）。
+見た目と時間割は Claude Doc「DRONE C 起動画面 実装仕様書」による。名前「DRONE C」は仮で、変えるときは `src/boot_painter.hpp` の `kLogo` だけを書きかえる。
+
+| 項目 | 合格の条件（提案） |
+| --- | --- |
+| link app | 通信係の知らせが届いている |
+| gamepad / sticks | コントローラーがつながり、スティックが中央（±0.10）にある |
+| e-stop | 非常停止を送り続けていない |
+| drone | 機体の IP があり、ログが 0.2 秒以内に届いている |
+| imu | 機体の状態が BOOT でも ESTOP でもない |
+| params | パラメータを全部読めた |
+| battery | 電圧が届いた。低いときは `[!!]` で知らせるが、先へは進む |
+| motors / standby | モーターが止まっていて、STANDBY になっている |
+
+- 上から順に確かめ、1項目に 0.15 秒は見せる。2秒進まなければ、理由を日本語で出す。
+- 機体が無くても使えるように、いつでも飛ばせる：Enter か 1（コントローラーは RB）で Flight、2 で Params、3 で Settings。ほかのキーは効かない（Ctrl+C は効く）。
+- 飛行中かもしれないとき・非常停止・通信係を起動できないときは、すぐふだんの画面にする。切り替わりの途中で点検の条件が崩れたときも同じ。
+- **点検は画面の表示だけ。** 飛ばしても通っても、アームできるかどうかは変わらない（決めるのは機体）。
+
 ## キー
 
 | キー | 動き |
@@ -83,7 +104,7 @@ Params の画面：
 
 - 変えられるのは、設定がつながっていて、機体が STANDBY のときだけ。
 - 背景が付いている欄が、今変えられる欄。変えられないときは、背景が消えて文字が暗くなる。
-- 選んでいる欄は、桃色で塗る（変えた値なら黄、条件に合わない値なら赤、変えられないときは灰色）。入力中は白で、打っている文字が欄の中にも出る。
+- 選んでいる欄は、青で塗る（変えた値なら黄、条件に合わない値なら赤、変えられないときは灰色）。入力中は白で、打っている文字が欄の中にも出る。
 - 欄の文字の色と印：黄は変えた値、赤は条件に合わない値、`~` は返事待ち、`✓` は受け付け、`×` は拒否、`?` は読めない。
 - 文字の入力中と確認の間は、1/2/3 や r なども画面の操作にならない。Ctrl+C だけは、いつでも効く。
 
@@ -105,7 +126,8 @@ Settings の画面：Enter で機体の IP を入力する（空なら何も送�
 | `src/main.cpp`・`src/options.*`・`src/files.*` | 始める前の準備：引数、設定、通信係を探す |
 | `src/app.*` | 1コマの流れ、キー、終わり方。中心になるところ |
 | `src/quit_confirmation.hpp` | 飛行中に Ctrl+C を押したときの確認 |
-| `src/splash.hpp` | 起動してすぐのロゴを出す時間 |
+| `src/boot.hpp`・`src/preflight.*`・`src/boot_timeline.*` | 起動画面の進み方：点検の判断と、切り替わりの時間割。端末にも時計にも触らない |
+| `src/boot_screen.*`・`src/boot_painter.*`・`src/fade.*` | 起動画面を描く：文字、ロゴと線の絵、文字を薄くする飾り |
 | `src/link_messages.hpp` | 通信係とやり取りする中身 |
 | `src/link_client.*` | 通信係とのつなぎ：起動する、状態を受ける、指示を送る |
 | `src/link_json.*`・`src/udp_socket.*`・`src/helper_process.*` | そのための部品：JSON、UDP、プロセス |
@@ -119,7 +141,7 @@ Settings の画面：Enter で機体の IP を入力する（空なら何も送�
 | `src/settings_page.*`・`src/settings_screen.*` | Settings のキーの動きと、描くところ |
 | `src/layout.*`・`src/screen.*` | 窓に合わせた大きさと、画面全体の組み立て |
 | `src/flight_panel.*`・`src/details.*`・`src/big_text.*`・`src/theme.hpp` | 右の欄、細かい数字、大きな数字、色 |
-| `src/instruments.*`・`src/cg_types.hpp` | 計器の絵（姿勢計とヨーの帯） |
+| `src/instruments.*`・`src/drawing.*`・`src/cg_types.hpp` | 計器の絵（姿勢計とヨーの帯）と、絵を描く共通の部品 |
 | `src/image_sender.*`・`src/kitty.*`・`src/shared_memory.*` | 絵をターミナルへ送る |
 
 試験は `tests/`。`tools/` は見た目を確かめる道具で、`tests/samples/` の JSON から画面を書き出す：
@@ -127,6 +149,8 @@ Settings の画面：Enter で機体の IP を入力する（空なら何も送�
 ```
 build/screen_text 90 48 tests/samples/status_flight.json details
 build/snapshot tests/samples/status_flight.json 580 /tmp/flight.png
+build/screen_text 122 36 tests/samples/status_flight.json boot=0.5       # 起動画面。点検が終わってから 0.5 秒
+build/snapshot tests/samples/status_flight.json 122x36 /tmp/boot.png 0.9  # 同じく、ロゴと計器の絵
 ```
 
 ## 決まり

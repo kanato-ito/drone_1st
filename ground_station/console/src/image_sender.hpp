@@ -2,10 +2,11 @@
 
 #include <cstdint>
 #include <ftxui/component/event.hpp>
+#include <functional>
 #include <optional>
+#include <span>
 #include <string>
 
-#include "instruments.hpp"
 #include "kitty.hpp"
 
 /// 絵を送った結果の数。細かい数字の欄に出す。
@@ -21,7 +22,7 @@ struct ImageCounts {
     }
 };
 
-/// 計器の絵を描いてターミナルへ送り、返事を待つ。
+/// 絵をターミナルへ送り、返事を待つ。
 ///
 /// 絵の番号は 1 と 2 を交互に使う。新しい絵を出してから古いほうを消すので、間が空かない。
 class ImageSender {
@@ -38,9 +39,11 @@ public:
     /// 対応しているか。2秒たっても返事が無ければ none。
     Support check_support() const;
 
-    /// 絵を1枚送る。前の絵の返事がまだなら、送らずに休む。
-    void send(const std::optional<Telemetry>& telemetry, const Limits& limits, int width_px,
-              const kitty::Placement& place);
+    /// 絵を描く関数。渡された置き場所（RGBA、1画素4バイト）に描く。
+    using Paint = std::function<void(std::span<std::uint8_t>)>;
+
+    /// 絵を1枚、paint に描かせて送る。前の絵の返事がまだなら、描かずに休む。
+    void send(int width_px, int height_px, const kitty::Placement& place, const Paint& paint);
 
     /// イベントが画像の返事の一部なら true。
     bool on_event(const ftxui::Event& event);
@@ -62,7 +65,6 @@ private:
     static std::string shared_memory_name(std::uint32_t id);
     static void remove_shared_memory();
 
-    InstrumentPainter painter_;
     kitty::ReplyReader replies_;
     std::uint32_t next_id_ = 1;
     std::optional<Waiting> waiting_;

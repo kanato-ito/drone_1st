@@ -60,3 +60,35 @@ Layout choose_layout(const TerminalSize& terminal, bool details) {
     layout.big_panel = rows >= kBigPanelRows;
     return layout;
 }
+
+BootLayout choose_boot_layout(const TerminalSize& terminal, int check_rows) {
+    // 広い窓での大きさ（仕様書の値）
+    constexpr double kLogoTop = 0.94, kLogoRows = 8.25, kLogoColumns = 78;
+    constexpr int kLogoArea = 10;         // ロゴと、その上下の空き
+    constexpr double kMinLogoRows = 3;    // これより小さいと読めない
+    constexpr int kOtherRows = 4;         // 状態、合格した数、今していること、キーの説明
+
+    BootLayout layout;
+    const double fit = std::clamp((terminal.columns - kLeftMargin - kRightMargin) / kLogoColumns, 0.0, 1.0);
+    layout.logo_rows = kLogoRows * fit;
+    const int spare = std::max(terminal.rows - kOtherRows - check_rows, 0);
+    // ロゴに要る行を先に取り、余りを空き行に回す
+    const int tight = std::min(static_cast<int>(std::ceil(layout.logo_rows)), spare);
+    int rest = spare - tight;
+    const auto take = [&rest](int most) {
+        const int taken = std::min(rest, most);
+        rest -= taken;
+        return taken;
+    };
+    layout.gap_below_state = take(1);
+    layout.gap_above_checks = take(1);
+    layout.state_row = tight + take(kLogoArea - tight);
+    layout.logo_rows = std::min(layout.logo_rows, static_cast<double>(tight));
+    if (layout.logo_rows < kMinLogoRows) {
+        layout.logo_rows = 0;
+        layout.state_row = 0;
+    }
+    layout.logo_columns = kLogoColumns * layout.logo_rows / kLogoRows;
+    layout.logo_top = std::min(kLogoTop, (layout.state_row - layout.logo_rows) / 2);
+    return layout;
+}

@@ -8,6 +8,13 @@
 #include "cg_types.hpp"
 #include "flight_view.hpp"
 
+/// 計器のどこまでを見せるか（0〜1）。起動画面から切り替わる間だけ使う。ふだんは全部 1。
+struct InstrumentReveal {
+    double open = 1;   ///< 姿勢計が、真ん中の線から上下に開いた割合
+    double marks = 1;  ///< 姿勢計の目盛りと機体の印の濃さ
+    double yaw = 1;    ///< ヨーの帯の濃さ
+};
+
 /// 計器の絵を描く：上に姿勢計、下にヨーの帯。操縦タブ（ControlView.swift）と同じ見た目。
 ///
 /// 姿勢計は外から見た向き。
@@ -24,6 +31,7 @@ public:
     static constexpr double kTapeHeight = 44;
     static constexpr double kWidth = kSide;
     static constexpr double kHeight = kSide + kGap + kTapeHeight;
+    static constexpr double kHorizonWidth = 2;  ///< 空と地面の境目の線の太さ
 
     /// 幅が width 画素のときの高さ [画素]。
     static int height_for(int width);
@@ -34,16 +42,21 @@ public:
     void paint(const std::optional<Telemetry>& telemetry, const Limits& limits, int width,
                std::span<std::uint8_t> rgba) const;
 
+    /// 用意してある絵の (0, 0) から、上の大きさの座標で描く。
+    void draw(CGContextRef c, const std::optional<Telemetry>& telemetry, const Limits& limits,
+              const InstrumentReveal& reveal = {}) const;
+
 private:
-    void attitude_indicator(CGContextRef c, const Telemetry& t, const Limits& limits) const;
-    void horizon(CGContextRef c, const Telemetry& t) const;
+    void attitude_indicator(CGContextRef c, const Telemetry& t, const Limits& limits,
+                            const InstrumentReveal& reveal) const;
+    void horizon(CGContextRef c, double horizon_y) const;
+    void target_horizon(CGContextRef c, const Telemetry& t) const;
     void ladder(CGContextRef c, double horizon_y) const;
     void roll_scale(CGContextRef c, const Limits& limits) const;
     void yaw_tape(CGContextRef c, const Telemetry& t) const;
     void yaw_ticks(CGContextRef c, double yaw_deg) const;
     void no_log(CGContextRef c) const;
 
-    ColorSpace color_space_;
     Font small_font_;
     Font small_medium_font_;
     Font small_bold_font_;
