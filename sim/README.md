@@ -15,6 +15,8 @@ Claude Doc「Julia×ドローン ロードマップ」。
 | `src/bench.jl` | 姿勢を外から決めるだけの試験台（物理なし） |
 | `src/simulation.jl` | 時間の進め方 |
 | `src/scenarios.jl` | 4つの飛行の試験 |
+| `c/link.c`、`src/ground_link.jl` | 操縦アプリとの通信（実機の `comm_core1_pico.c` の役） |
+| `src/free_flight.jl`、`src/flight_view.jl` | 手で飛ばすときの時間の進め方と、高さと位置の表示 |
 | `test/` | 試験 |
 | `scripts/` | グラフを描く（CairoMakie を使うので、環境を分けてある） |
 | `compare/` | Python 版との突き合わせ（Python 版と一緒に消す） |
@@ -32,7 +34,7 @@ cmake --build sim/build
 julia --project=sim -e 'using Pkg; Pkg.instantiate()'
 julia --project=sim/scripts -e 'using Pkg; Pkg.instantiate()'
 
-# 試験（約20秒）
+# 試験（約30秒）
 julia --project=sim -e 'using Pkg; Pkg.test()'
 
 # 4つの飛行の試験を回して、グラフを sim/out/flight_*.png に書く。名前を渡すと1つだけ
@@ -52,6 +54,35 @@ log[end].truth.pos_m                      # 本当の位置 [m]
 log[end].fc.angle_rad                     # ファームが推定した姿勢 [rad]
 DroneSim.hover(params = DroneParams(motor = MotorParams(k_q_m = 0.01)))   # 値を変えて飛ばす
 ```
+
+## 操縦アプリで飛ばす
+
+操縦アプリ（`ground_station/`）から見ると、シミュは本物の機体と同じに見える。アプリは変えなくてよい。
+実機で試す前に、アプリの操作・ゲイン・手順をここで試せる。
+
+```sh
+# 1. シミュ（FakeDrone が動いていれば止める。同じポートを使う）
+julia --project=sim sim/scripts/fly.jl
+
+# 2. 別のターミナルで操縦アプリ。Settings の画面で機体の IP を 127.0.0.1 にする
+ground_station/console/build/drone_console
+```
+
+- 操作は実機と同じ（`ground_station/README.md`）。浮くのはスロットル約 53%（1モーターあたり 14.9g）。
+- 高さと位置は機体のログに無いので、シミュのターミナルに出る。左が高さの目盛り、右が真上から見た床。
+  アプリのターミナルと並べて見る。高さも位置も自動では保たれない（実機と同じ）。
+- 非常停止したら、アプリで c を押して旗を下ろし、シミュのターミナルで Enter（電源の入れ直し）。
+  始めの位置に戻り、パラメータも既定値に戻る。Ctrl+C で終わる。
+- アプリの記録（r）も、そのまま `.d1log` に残る。時間を測る項目（`proc_us` など）はシミュでは 0。
+- つなぐのは同じ Mac の中（127.0.0.1）だけ。ほかの機械からは受けない。
+
+**シミュで飛んでも、実機で飛べるとは限らない。** 次のものはシミュに入っていない: モーターの振動によるジャイロの偽の回転、
+重心のずれ、モーターの個体差、Wi-Fi の遅れと欠落、傾いたまま・勢いよく床に当たったときの動き（高さ0で止まるだけ）。
+反トルク・空気抵抗・電池の内部抵抗は見積もり。
+
+通信のしくみ: ソケットは `src/ground_link.jl` が持ち、バイト列の読み書き・操縦の通し番号の判定・設定コマンドの処理は
+libfcsim に入ったファームの本物（`comm_wire.c`・`ctrl_seq.c`・`ipc.c`）がする。`c/link.c` がその間をつなぐ。
+Wi-Fi と lwIP に触る `comm_core1_pico.c` だけは本物を使えないので、あちらの扱いを変えたら `c/link.c` も合わせる。
 
 ## しくみ
 
@@ -156,3 +187,8 @@ pip install -r sim/requirements.txt
 (cd sim && python -m compare.dump_python)       # Python 版の結果を sim/out/compare_*.csv に書く（約1分）
 julia --project=sim sim/compare/compare.jl
 ```
+
+## 操縦アプリとの通信の試験（`test/link.jl`）
+
+アプリの代わりに本物のソケットで操縦・「見ているだけ」・設定 TCP のバイト列を送る: 状態が進んで飛ぶ、ログの中身と
+通し番号、こわれたパケットを捨てる、ディスアーム・非常停止、黙ると非常時降下、パラメータの読み書きと拒否、2つ目の接続を断る。

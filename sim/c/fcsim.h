@@ -2,11 +2,12 @@
  * @file fcsim.h
  * @brief シミュレータとファームの境目。Julia（src/firmware.jl）から呼ぶ関数だけをここに並べる。
  *
- * 中身は3つ:
+ * 中身は4つ:
  *  1. ポートの偽物（port_sim.c）を外から操作する関数 … IMUのサンプルを入れる、時刻を進める、
  *     電池ADCの値を決める、PWMのデューティを読む。偽物が守ることは docs/hw_boundary.md 3章。
  *  2. コア1の役 … 操縦パケットを本物のメールボックス（mailbox_write）に書き、旗（ipc_flags）を立てる。
  *  3. 1周期を回す関数（fcsim_step）… 本物の control_loop_run_once を1回呼ぶ（ステップ③b以降）。
+ *  4. 操縦アプリとの通信 … 受けたバイト列 → ファーム、ファームのログ・返信 → バイト列（link.c）。
  *
  * ファームの状態（params など）は静的変数1組だけなので、1プロセスで同時に動かせる機体は1機。
  * 強化学習で並列に回すときはプロセスを分ける。
@@ -141,5 +142,26 @@ FCSIM_API void    fcsim_get_mixer_sign(int8_t sign_out[12]);
 /** 名前つきの float パラメータ（下の表にあるものだけ）。未知の名前・範囲外は -1。 */
 FCSIM_API int32_t fcsim_set_param(const char *name, float value);
 FCSIM_API int32_t fcsim_get_param(const char *name, float *value_out);
+
+/* ---------------- 4. 操縦アプリとの通信（実機の comm_core1_pico.c の役） ---------------- */
+/*
+ * ソケットは Julia（src/ground_link.jl）が持ち、ここはバイト列とファームのキューの間だけを受け持つ。
+ * 形式の変換（comm_wire.c）、通し番号の判定（ctrl_seq.c）、キュー（ipc.c）は本物。形式は docs/step4_comm.md。
+ */
+
+/** UDP 47001 で受けた1パケット。有効なら種類（1 操縦 / 3 見ているだけ）、不正なら 0。操縦はメールボックスと旗に渡す。 */
+FCSIM_API int32_t fcsim_udp_receive(const uint8_t *buf, int32_t len);
+
+/** ログを1パケット（最大828B）に詰める。8件たまるか、最初の1件から20ms（シミュの時計）たったら長さを返す。まだなら 0。 */
+FCSIM_API int32_t fcsim_udp_log(uint8_t *buf, int32_t cap);
+
+/**
+ * 設定TCPの受信バッファの先頭から1フレームを取り出し、コマンドキューへ積む。
+ * 戻り値: 使ったバイト数。0 = まだ足りないか、キューが満杯（次の周期にもう一度呼ぶ）。-1 = 不正（接続を閉じる）。
+ */
+FCSIM_API int32_t fcsim_tcp_receive(const uint8_t *buf, int32_t avail);
+
+/** 設定TCPの返信を1つ（14B）詰める。返信が無ければ 0。 */
+FCSIM_API int32_t fcsim_tcp_reply(uint8_t *buf, int32_t cap);
 
 #endif /* FCSIM_H */

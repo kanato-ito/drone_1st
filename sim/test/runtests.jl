@@ -11,4 +11,5 @@ const FC = DroneSim.FlightComputer()   # ファームは1プロセスに1台な�
     @testset "つなぎ込み" include("glue.jl")
     @testset "状態機械と安全" include("states.jl")
     @testset "飛行" include("flight.jl")
+    @testset "操縦アプリとの通信" include("link.jl")
 end
