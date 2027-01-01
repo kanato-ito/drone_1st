@@ -4,7 +4,7 @@
 #   cmake -S sim -B sim/build -DCMAKE_BUILD_TYPE=Release
 #   cmake --build sim/build
 #
-# できたライブラリ（sim/build/libfcsim.so、Macでは .dylib）を Python が ctypes で読む（sim/fcsim/fc.py）。
+# できたライブラリ（sim/build/libfcsim.so、Macでは .dylib）を Julia が @ccall で呼ぶ（sim/src/firmware.jl）。
 cmake_minimum_required(VERSION 3.16)
 project(fcsim C)
 
@@ -31,7 +31,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(fcsim PRIVATE -Wall -Wextra -Wdouble-promotion -Wfloat-conversion)
 endif()
 
-# 出力先を sim/build 直下にそろえる（fc.py が探す場所）
+# 出力先を sim/build 直下にそろえる（src/firmware.jl が探す場所）
 set_target_properties(fcsim PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

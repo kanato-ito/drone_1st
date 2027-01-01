@@ -1,0 +1,7 @@
+[deps]
+CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
+Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
+DroneSim = "6f0c1c52-7d0e-4f0b-9a51-3b8d1f2a7c64"
+
+[sources]
+DroneSim = {path = ".."}

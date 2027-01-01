@@ -4,7 +4,7 @@
  *
  * 1周期は本物の control_loop_run_once（firmware/src/control_loop.c）をそのまま呼ぶ。
  * 実機の control_loop_step がしている「INT1を待つ」部分だけをここで演じる:
- *   - 呼び出し側（runner.py）が IMU のサンプルを8個積んでから fcsim_step(1) を呼ぶ = INT1が来た。
+ *   - 呼び出し側（src/simulation.jl）が IMU のサンプルを8個積んでから fcsim_step(1) を呼ぶ = INT1が来た。
  *   - fcsim_step(0) は INT1が来ない周期（IMU途絶）= run_once(NULL)。
  * コア1の役（操縦パケット → メールボックス、ディスアーム・非常停止 → 旗）は fcsim_send_packet。
  * メールボックスと旗は本物（mailbox.c / ipc_flags.c）をリンクしている。

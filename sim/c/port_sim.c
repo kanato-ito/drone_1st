@@ -4,7 +4,7 @@
  *
  * 守ること（docs/hw_boundary.md 3章）:
  *  - IMU: imu_read_fifo は imu_batch_t を本物と同じ単位（rad/s、g、IMU基板の軸）で埋める。
- *         サンプルは Python が fcsim_imu_push で1つずつ積む（物理の1刻み = IMUの1サンプル）。
+ *         サンプルは Julia が fcsim_imu_push で1つずつ積む（物理の1刻み = IMUの1サンプル）。
  *         imu_sample_period_s は本物と同じ（imu_config_default の実測ODR 7519Hz から）。
  *  - PWM: motor_pwm_set で受けたデューティ（0..1、範囲外とNaNは0）を覚える。stop で全部0。
  *  - 時計: 仮想時間。fcsim_set_time_us で進める。us32 は us64 の下位32bit。WDTは回数を数えるだけ。
