@@ -86,6 +86,10 @@ struct FcsimFunctions
     get_mixer_sign::Ptr{Cvoid}
     set_param::Ptr{Cvoid}
     get_param::Ptr{Cvoid}
+    udp_receive::Ptr{Cvoid}
+    udp_log::Ptr{Cvoid}
+    tcp_receive::Ptr{Cvoid}
+    tcp_reply::Ptr{Cvoid}
 end
 
 FcsimFunctions(handle::Ptr{Cvoid}) =
@@ -178,6 +182,26 @@ function send_packet!(fc::FlightComputer; roll_rad::Real = 0, pitch_rad::Real = 
     @ccall $(fc.c.send_packet)(roll_rad::Cfloat, pitch_rad::Cfloat, yaw_rad::Cfloat, throttle::Cfloat,
                                flags::UInt32)::Cvoid
 end
+
+# ---- 操縦アプリとの通信（バイト列 ⇄ ファームのキュー。ソケットは ground_link.jl） ----
+
+const UDP_CONTROL, UDP_WATCH = Int32.((1, 3))
+
+"""UDP で受けた1パケットをファームに渡す。種類（`UDP_CONTROL` か `UDP_WATCH`）を返す。不正なら 0。"""
+udp_receive!(fc::FlightComputer, packet::Vector{UInt8}) =
+    @ccall $(fc.c.udp_receive)(packet::Ptr{UInt8}, length(packet)::Int32)::Int32
+
+"""送るログのパケットを `buffer` に詰め、長さを返す。まだたまっていなければ 0。"""
+udp_log!(fc::FlightComputer, buffer::Vector{UInt8}) =
+    @ccall $(fc.c.udp_log)(buffer::Ptr{UInt8}, length(buffer)::Int32)::Int32
+
+"""設定TCPで受けたバイト列の先頭の1フレームをファームに渡し、使ったバイト数を返す。0 なら次の周期にもう一度、-1 なら不正。"""
+tcp_receive!(fc::FlightComputer, bytes::Vector{UInt8}) =
+    @ccall $(fc.c.tcp_receive)(bytes::Ptr{UInt8}, length(bytes)::Int32)::Int32
+
+"""設定TCPの返信を1つ `buffer` に詰め、長さを返す。無ければ 0。"""
+tcp_reply!(fc::FlightComputer, buffer::Vector{UInt8}) =
+    @ccall $(fc.c.tcp_reply)(buffer::Ptr{UInt8}, length(buffer)::Int32)::Int32
 
 # ---- パラメータ ----
 

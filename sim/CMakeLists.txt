@@ -19,6 +19,7 @@ add_library(fcsim SHARED
     ${FC_CORE_SOURCES}
     c/port_sim.c
     c/fcsim.c
+    c/link.c
 )
 target_include_directories(fcsim PRIVATE ${FC_INCLUDE_DIR} c)
 target_link_libraries(fcsim PRIVATE m)

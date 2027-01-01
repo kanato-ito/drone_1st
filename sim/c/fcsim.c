@@ -27,6 +27,8 @@
 void port_sim_reset_clock(void);
 void fcsim_int1_edge(void);
 void fcsim_get_int1_event(imu_int1_event_t *ev);
+/* link.c */
+void link_reset(void);
 
 static control_loop_t   C;          /* コア0の全状態（実機と同じく静的に1つ） */
 static fcsim_telemetry_t T;
@@ -46,6 +48,7 @@ int32_t fcsim_init(float batt_v)
     /* コア1を起動する前の ipc の初期化（実機では main がする）。メールボックスは未受信（seq 0）に戻す */
     ipc_init();   /* 旗とキュー3本（ログ・コマンド・返信）を空に */
     mailbox_test_force_seq(0u);
+    link_reset();
     s_packet_seq = 0;
 
     control_loop_init(&C, prm);   /* IMU・PWM・電池・状態機械。最後にWDT開始 */
