@@ -1,6 +1,6 @@
 /**
  * @file fcsim.h
- * @brief シミュレータとファームの境目。Python（ctypes）から呼ぶ関数だけをここに並べる。
+ * @brief シミュレータとファームの境目。Julia（src/firmware.jl）から呼ぶ関数だけをここに並べる。
  *
  * 中身は3つ:
  *  1. ポートの偽物（port_sim.c）を外から操作する関数 … IMUのサンプルを入れる、時刻を進める、
@@ -69,7 +69,7 @@ FCSIM_API void fcsim_send_packet(float roll, float pitch, float yaw, float throt
 
 /* ---------------- 3. ファームを回す ---------------- */
 
-/** 1周期ごとの記録（グラフ用）。並びを変えたら Python の fc.py も直すこと。 */
+/** 1周期ごとの記録（グラフ用）。並びを変えたら src/firmware.jl の Telemetry も直すこと。 */
 typedef struct {
     int32_t  state;           /**< flight_state_t（0 起動 / 1 通信待機 / 2 飛行指示待機 / 3 飛行 / 4 非常時降下 / 5 非常停止） */
     int32_t  estop_reason;    /**< estop_reason_t */
@@ -124,7 +124,7 @@ FCSIM_API int32_t fcsim_step(int32_t int1);
 /** 直近の周期の記録をコピーする。 */
 FCSIM_API void fcsim_get_telemetry(fcsim_telemetry_t *out);
 
-/** sizeof(fcsim_telemetry_t)。Python側の構造体と食い違っていないかの確認用。 */
+/** sizeof(fcsim_telemetry_t)。Julia側の構造体と食い違っていないかの確認用。 */
 FCSIM_API int32_t fcsim_telemetry_size(void);
 
 /* ---------------- パラメータ（試験で変える分だけ） ---------------- */
