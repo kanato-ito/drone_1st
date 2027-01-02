@@ -8,15 +8,8 @@ using DroneSim: DEG, Record, at, window
 const OUT = joinpath(@__DIR__, "..", "out")
 const AXES = ("roll", "pitch", "yaw")
 
-# 日本語の凡例が□にならないよう、入っている日本語フォントを使う（Mac は先頭の2つ）
-const JAPANESE_FONTS = ("Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "IPAGothic", "Yu Gothic", "Meiryo")
-for name in JAPANESE_FONTS
-    font = Makie.FreeTypeAbstraction.findfont(name)
-    if font !== nothing && font.family_name == name   # findfont は名前が近いだけの別のフォントも返す
-        set_theme!(fonts = (; regular = name, bold = name))
-        break
-    end
-end
+include("japanese_font.jl")
+use_japanese_font()
 
 """1回の飛行の記録を、時間をそろえた6段のグラフにする（灰色＝アーム中）。"""
 function plot_log(log::Vector{Record}, name, title)

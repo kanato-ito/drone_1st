@@ -166,3 +166,14 @@ end
     @test all(length(line) == DroneSim.MAP_COLUMNS for line in map)
     @test collect(DroneSim.floor_map(Vec3(99, 99, 0), 0.0)[1])[1] == '↑'   # 遠くなら端に出す
 end
+
+@testset "3Dビューへ送る1コマ" begin
+    angle = Vec3(0.3, -0.2, 2.5)
+    sent = DroneSim.ViewFrame(1.5, DroneSim.Truth(; angle_rad = angle, rate_rps = zeros(Vec3), pos_m = Vec3(1, 2, 3),
+                                                  thrust_g = Vec4(1, 2, 3, 4)), FS_FLIGHT)
+    bytes = DroneSim.encode(sent)
+    got = DroneSim.decode_view_frame(bytes)
+    @test got === sent && got.state == FS_FLIGHT
+    @test DroneSim.euler_zyx(got.quat) ≈ angle
+    @test DroneSim.decode_view_frame(bytes[1:end-1]) === nothing
+end
