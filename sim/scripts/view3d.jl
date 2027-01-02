@@ -1,6 +1,7 @@
 # シミュの機体を3Dで見る。fly.jl とは別のターミナルで動かす（どちらが先でもよい）。使い方は sim/README.md。
 #   julia --project=sim/scripts sim/scripts/view3d.jl
 using DroneSim, GLMakie, Printf, Sockets
+using LinearAlgebra: norm
 using DroneSim: Vec3, Vec4, VIEW_PORT, ViewFrame, decode_view_frame, state_name
 
 include("japanese_font.jl")
@@ -59,17 +60,46 @@ function draw_floor!(scene)
     return [fine, coarse]
 end
 
+"""
+高さの目盛り。機体の右横に、床からの高さを 10cm ごとの線で出す（50cm ごとに長い線と数字）。目盛りは動かず、機体の高さを指す
+橙の線が上下する。高さ [m]・機体の位置・機首の向きを渡すと描き直す関数を返す。
+"""
+function draw_height_scale!(scene)
+    ticks, pointer = Observable(Point3f[]), Observable(Point3f[])
+    labels = Observable([("", Point3f(0))])
+    linesegments!(scene, ticks; color = (TEXT_COLOR, 0.8), linewidth = 2)
+    linesegments!(scene, pointer; color = FRONT_COLOR, linewidth = 4)
+    text!(scene, labels; color = TEXT_COLOR, fontsize = 15, align = (:left, :center), offset = (6, 0))
+    return function (height, pos, heading)
+        right = Vec3(heading[2], -heading[1], 0)
+        at(h, side) = Point3f(Vec3(pos[1], pos[2], h + CENTER_HEIGHT_M) + side * right)
+        steps = max(0, ceil(Int, 10height) - 5):floor(Int, 10height)+5        # 機体の上下 50cm
+        lines = [at(first(steps) / 10, 0.11), at(last(steps) / 10, 0.11)]
+        foreach(k -> push!(lines, at(k / 10, 0.11), at(k / 10, k % 5 == 0 ? 0.135 : 0.12)), steps)
+        ticks[] = lines
+        pointer[] = [at(height, 0.085), at(height, 0.11)]
+        labels[] = [(@sprintf("%.1f m", k / 10), at(k / 10, 0.135)) for k in steps if k % 5 == 0]
+    end
+end
+
 # ---------------------------------------------------------------------------
 # 視点
 # ---------------------------------------------------------------------------
 
 const VIEW_NAMES = (chase = "後ろから追う", pilot = "操縦者の位置から", free = "自由")
+# カメラは機体を少し遅れて追う。ぴったり付いていくと、機体が上がっても横へ動いても画面の同じ所に止まって見え、
+# 操縦への反応が鈍く感じられる。
+const FOLLOW_TAU_S = 0.6          # 追いつく時定数
+const FOLLOW_MAX_OFFSET = 0.2     # 機体が画面の中心から離れる上限（目からの距離に対する比。画面の外には出ない）
 const PILOT_EYE = Vec3(-1.5, 0, 1.2)      # 離陸した場所の 1.5m 後ろ、目の高さ 1.2m
 
-"""視点 `mode` の、目の位置・見る先・画角 [deg]。`heading` は機首の向き（水平の単位ベクトル）。"""
-function camera_for(mode, drone_pos, heading)
-    mode === :pilot && return PILOT_EYE, drone_pos, 30.0      # 遠くの小さい機体が見えるよう、画角を狭くする
-    return drone_pos - 0.45heading + Vec3(0, 0, 0.25), drone_pos + 0.05heading, 50.0
+"""
+視点 `mode` の、目の位置・見る先・画角 [deg]。`focus` は追っている点（`update_focus!`）、`heading` は機首の向き
+（水平の単位ベクトル）。
+"""
+function camera_for(mode, focus, heading)
+    mode === :pilot && return PILOT_EYE, focus, 30.0      # 遠くの小さい機体が見えるよう、画角を狭くする
+    return focus - 0.45heading + Vec3(0, 0, 0.25), focus + 0.05heading, 50.0
 end
 
 """機首の向き（ヨーだけ）。"""
@@ -91,6 +121,7 @@ mutable struct View3D
     const floor_lines::Vector
     const parts::Vector
     const show_thrust!::Function
+    const show_height!::Function
     const shadow::Plot                            # 真下の影
     const plumb::Observable{Vector{Point3f}}      # 機体から床への線（高さの目安）
     const trail::Observable{Vector{Point3f}}
@@ -98,7 +129,9 @@ mutable struct View3D
     const status::Observable{String}
     const readings::Observable{String}
     mode::Symbol
-    drone_pos::Vec3
+    follower::Vec3        # 機体を遅れて追う点
+    focus::Vec3           # カメラが見ている点
+    last_t::Float64
 end
 
 function View3D()
@@ -115,6 +148,7 @@ function View3D()
     lines!(scene, plumb; color = (TEXT_COLOR, 0.5), linewidth = 1.5)
     lines!(scene, trail; color = (RGBf(0.45, 0.85, 1.0), 0.7), linewidth = 2)
     parts, show_thrust! = draw_drone!(scene)
+    show_height! = draw_height_scale!(scene)
 
     status, readings = Observable(""), Observable("")
     Label(figure[1, 1], status; color = TEXT_COLOR, fontsize = 20, halign = :left, valign = :top, justification = :left,
@@ -122,8 +156,8 @@ function View3D()
     Label(figure[1, 1], readings; color = TEXT_COLOR, fontsize = 18, halign = :left, valign = :bottom, justification = :left,
           padding = (16, 0, 14, 0), tellwidth = false, tellheight = false)
 
-    view = View3D(figure, scene, floor_lines, parts, show_thrust!, shadow, plumb, trail, Float64[], status, readings,
-                  :chase, zeros(Vec3))
+    view = View3D(figure, scene, floor_lines, parts, show_thrust!, show_height!, shadow, plumb, trail, Float64[], status, readings,
+                  :chase, zeros(Vec3), zeros(Vec3), Inf)
     on(events(figure).keyboardbutton) do event
         event.action == Keyboard.press || return
         event.key == Keyboard._1 && (view.mode = :chase)
@@ -145,7 +179,9 @@ function show!(view::View3D, frame::ViewFrame)
         translate!(part, pos...)
         rotate!(part, Quaternionf(x, y, z, w))
     end
+    heading = heading_of(frame.quat)
     view.show_thrust!(frame.thrust_g)
+    view.show_height!(frame.pos_m[3], pos, heading)
     translate!(view.shadow, floor_pos...)
     foreach(l -> translate!(l, round(pos[1]), round(pos[2]), 0), view.floor_lines)   # 1m 単位でついていく（床に端が無いように見える）
     view.plumb[] = [Point3f(pos), Point3f(floor_pos)]
@@ -160,23 +196,38 @@ function show!(view::View3D, frame::ViewFrame)
     deleteat!(trail, 1:old)
     notify(view.trail)
 
-    move_camera!(view, pos, heading_of(frame.quat))
+    move_camera!(view, update_focus!(view, pos, frame.t), heading)
     view.status[] = @sprintf("%s   %.1f s\n視点: %s", state_name(frame.state), frame.t, VIEW_NAMES[view.mode])
     view.readings[] = @sprintf("高さ %.2f m   上下 %+.2f m/s   水平の速さ %.2f m/s   傾き %.0f°\n1 後ろから追う   2 操縦者の位置から   3 自由（ドラッグで回す、ホイールで寄る）",
                                frame.pos_m[3], frame.vel_mps[3], hypot(frame.vel_mps[1], frame.vel_mps[2]), tilt_deg(frame.quat))
     return
 end
 
-function move_camera!(view::View3D, drone_pos, heading)
+"""カメラが見る点を進め、前からの動きを返す。機体を遅れて追い、離れすぎないように抑える。"""
+function update_focus!(view::View3D, pos, t)
+    before = view.focus
+    dt = t - view.last_t
+    view.last_t = t
+    if dt < 0                   # 始めと、電源の入れ直し
+        view.follower = pos
+    else
+        view.follower += (pos - view.follower) * (1 - exp(-dt / FOLLOW_TAU_S))
+    end
     camera = cameracontrols(view.scene)
-    if view.mode === :free      # 人が決めた向きと距離のまま、機体についていく
-        moved = Vec3d(drone_pos - view.drone_pos)
+    limit = FOLLOW_MAX_OFFSET * norm(camera.eyeposition[] - camera.lookat[])
+    offset = pos - view.follower
+    view.focus = pos - offset / hypot(1, norm(offset) / limit)      # 小さいうちはそのまま、大きくなると limit に近づく
+    return view.focus - before
+end
+
+function move_camera!(view::View3D, moved, heading)
+    camera = cameracontrols(view.scene)
+    if view.mode === :free      # 人が決めた向きと距離のまま、ついていく
         update_cam!(view.scene, camera, camera.eyeposition[] + moved, camera.lookat[] + moved, camera.upvector[])
     else
-        eye, target, camera.fov[] = camera_for(view.mode, drone_pos, heading)
+        eye, target, camera.fov[] = camera_for(view.mode, view.focus, heading)
         update_cam!(view.scene, camera, Vec3d(eye), Vec3d(target), Vec3d(0, 0, 1))
     end
-    view.drone_pos = drone_pos
     return
 end
 
